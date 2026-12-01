@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use Illuminate\Http\UploadedFile;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
@@ -96,45 +95,46 @@ class NewClientService
     }
 
     /**
-     * Step 2: Upload the signature PDF and registration photos.
+     * Step 2: Upload the signature PDF and up to 3 registration photos.
      *
-     * Production AuthMediaClienteNuevo/cargaArchivos accepts one `pdf` plus
-     * at most three `imagenes[]` (jpeg/png). More than three images, or sending
-     * the `imagenes` field when there are none, rejects the whole request —
-     * including the signature — with HTTP 406. Document PDFs stay in TUTI;
-     * this endpoint does not store them.
+     * Activity's cargaArchivos accepts one `pdf` plus at most 3 `imagenes[]`
+     * (jpeg/png). More than three images, or sending `imagenes` when there are
+     * none, rejects the whole request. Document PDFs and extra photos stay
+     * stored in Tuti and are not transmitted.
      *
-     * @param  UploadedFile[]  $attachments  Registration files, excluding the signature PDF.
-     * @return array{success: bool, message: string, warning?: string, skipped?: array<int, string>, raw?: array}
+     * Expect: 100-continue breaks uploads larger than 1MB on the production
+     * Activity host, so it is disabled. Strict redirects keep the multipart
+     * body when that host answers with an http/https redirect.
+     *
+     * @param  UploadedFile[]  $attachments  Registration files already stored locally.
+     * @return array{success: bool, message: string, warning?: string, raw?: array}
      */
     public function uploadMedia(int $clientId, UploadedFile $pdf, array $attachments = []): array
     {
         try {
-            $pdfContents = $pdf->getContent();
-            $pdfName = $this->activityFilename($pdf, 'firma');
-            [$images, $skipped] = $this->activityImages($attachments);
+            $packed = $this->packActivityMedia($pdf, $attachments);
         } catch (\Throwable $e) {
-            Log::error('NewClientService: media upload exception', [
+            Log::error('NewClientService: could not prepare media upload', [
+                'client_id' => $clientId,
                 'error' => $e->getMessage(),
             ]);
 
             return [
                 'success' => false,
-                'message' => 'Error de conexión al subir archivos: '.$e->getMessage(),
+                'message' => 'No se pudieron preparar los documentos para enviarlos: '.$e->getMessage(),
             ];
         }
 
         Log::info('NewClientService: uploading media', [
             'client_id' => $clientId,
-            'images_count' => count($images),
-            'skipped' => $skipped,
+            'attachments_count' => count($attachments),
+            'images_sent' => count($packed['images']),
+            'skipped' => $packed['skipped'],
+            'pdf_bytes' => strlen($packed['pdf']),
         ]);
 
         try {
-            $response = $this->sendWithTokenRetry(function (string $token) use ($pdfContents, $pdfName, $images, $clientId) {
-                // Expect: 100-continue breaks uploads larger than 1MB on the
-                // production Activity host. Strict redirects keep the multipart
-                // body when that host answers with an http/https redirect.
+            $response = $this->sendWithTokenRetry(function (string $token) use ($packed, $clientId) {
                 $request = Http::withHeaders([
                     'Tokenconectat' => $token,
                 ])->withOptions([
@@ -145,10 +145,12 @@ class NewClientService
                         'referer' => false,
                         'protocols' => ['http', 'https'],
                     ],
-                ])->timeout(60)
-                    ->attach('pdf', $pdfContents, $pdfName, ['Content-Type' => 'application/pdf']);
+                ])->timeout(120)
+                    ->attach('pdf', $packed['pdf'], 'firma.pdf', [
+                        'Content-Type' => 'application/pdf',
+                    ]);
 
-                foreach ($images as $image) {
+                foreach ($packed['images'] as $image) {
                     $request = $request->attach(
                         'imagenes[]',
                         $image['contents'],
@@ -164,22 +166,22 @@ class NewClientService
 
             $decoded = $response->json();
             $body = is_array($decoded) ? $decoded : [];
-            $problems = $this->mediaProblemMessages($body);
-            $skippedWarning = $this->skippedFilesWarning($skipped);
-            $warning = $this->joinWarnings($skippedWarning, $problems);
+            $warning = $this->activityMediaWarning($packed['skipped'], $body);
 
-            if ($response->successful() && ($body['Success'] ?? '') === 'OK' && $this->pdfWasStored($body)) {
+            if ($response->successful() && ($body['Success'] ?? '') === 'OK' && $this->activityPdfWasStored($body)) {
                 return [
                     'success' => true,
                     'message' => 'Archivos cargados exitosamente.',
                     'warning' => $warning,
-                    'skipped' => $skipped,
+                    'skipped' => $packed['skipped'],
                     'raw' => $body,
                 ];
             }
 
-            $errorMessage = $body['Mensaje'] ?? $body['message'] ?? $response->body();
-            if (! $this->pdfWasStored($body) && ($body['Success'] ?? '') === 'OK') {
+            $errorMessage = is_array($body)
+                ? ($body['Mensaje'] ?? $body['message'] ?? $response->body())
+                : $response->body();
+            if (! $this->activityPdfWasStored($body) && ($body['Success'] ?? '') === 'OK') {
                 $errorMessage = 'El servicio externo no guardó el PDF de la firma.';
             }
             if ($warning) {
@@ -189,13 +191,14 @@ class NewClientService
             Log::warning('NewClientService: media upload failed', [
                 'status' => $response->status(),
                 'body' => $response->body(),
-                'skipped' => $skipped,
+                'skipped' => $packed['skipped'],
             ]);
 
             return [
                 'success' => false,
                 'message' => "Error al subir archivos ({$response->status()}): {$errorMessage}",
-                'skipped' => $skipped,
+                'warning' => $warning,
+                'skipped' => $packed['skipped'],
                 'raw' => $body,
             ];
         } catch (\Throwable $e) {
@@ -211,108 +214,72 @@ class NewClientService
     }
 
     /**
+     * Signature PDF, plus the first 3 jpeg/png photos. Other files are listed
+     * as skipped because the caller already stored them in Tuti.
+     *
      * @param  UploadedFile[]  $attachments
-     * @return array{0: array<int, array{contents: string, filename: string, mime: string}>, 1: array<int, string>}
+     * @return array{pdf: string, images: array<int, array{contents: string, filename: string, mime: string}>, skipped: array<int, string>}
      */
-    private function activityImages(array $attachments): array
+    private function packActivityMedia(UploadedFile $pdf, array $attachments): array
     {
+        $signature = $this->fileBytes($pdf);
+        if ($signature === '' || ! str_starts_with(ltrim($signature), '%PDF')) {
+            throw new RuntimeException('El PDF de firma no es un PDF válido.');
+        }
+
         $images = [];
         $skipped = [];
-
         foreach ($attachments as $attachment) {
             if (! $attachment instanceof UploadedFile) {
                 continue;
             }
 
             $originalName = $attachment->getClientOriginalName() ?: 'archivo';
-            if (! $this->isActivityImage($attachment)) {
+            $bytes = $this->fileBytes($attachment);
+            $imageKind = $bytes === '' ? null : $this->imageKind($bytes);
+            if ($imageKind === null || count($images) >= 3) {
                 $skipped[] = $originalName;
 
                 continue;
             }
 
-            if (count($images) >= 3) {
-                $skipped[] = $originalName;
-
-                continue;
-            }
-
-            try {
-                $contents = $attachment->getContent();
-            } catch (\Throwable $e) {
-                Log::warning('NewClientService: skipping unreadable image', [
-                    'name' => $originalName,
-                    'error' => $e->getMessage(),
-                ]);
-                $skipped[] = $originalName;
-
-                continue;
-            }
-
+            $extension = $imageKind === 'png' ? 'png' : 'jpg';
             $images[] = [
-                'contents' => $contents,
-                'filename' => $this->activityFilename($attachment, 'imagen'.(count($images) + 1)),
-                'mime' => $this->activityImageMime($attachment),
+                'contents' => $bytes,
+                'filename' => $this->safeUploadName($originalName, $extension, count($images) + 1),
+                'mime' => $imageKind === 'png' ? 'image/png' : 'image/jpeg',
             ];
         }
 
-        return [$images, $skipped];
-    }
-
-    private function isActivityImage(UploadedFile $file): bool
-    {
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: '');
-        if (! in_array($extension, ['jpg', 'jpeg', 'png'], true)) {
-            return false;
-        }
-
-        $mime = strtolower((string) $file->getMimeType());
-
-        return in_array($mime, ['image/jpeg', 'image/jpg', 'image/png', 'image/pjpeg'], true);
-    }
-
-    private function activityImageMime(UploadedFile $file): string
-    {
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: '');
-
-        return $extension === 'png' ? 'image/png' : 'image/jpeg';
-    }
-
-    private function activityFilename(UploadedFile $file, string $fallbackBase): string
-    {
-        $extension = strtolower($file->getClientOriginalExtension() ?: $file->extension() ?: 'bin');
-        $extension = preg_replace('/[^a-z0-9]+/', '', $extension) ?: 'bin';
-        $base = pathinfo($file->getClientOriginalName(), PATHINFO_FILENAME);
-        $base = Str::ascii((string) $base);
-        $base = preg_replace('/[^A-Za-z0-9._-]+/', '_', $base) ?? '';
-        $base = trim((string) $base, '._-');
-        if ($base === '') {
-            $base = $fallbackBase;
-        }
-
-        return $base.'.'.$extension;
+        return [
+            'pdf' => $signature,
+            'images' => $images,
+            'skipped' => $skipped,
+        ];
     }
 
     /**
      * @param  array<int, string>  $skipped
+     * @param  array<string, mixed>  $body
      */
-    private function skippedFilesWarning(array $skipped): ?string
-    {
-        if ($skipped === []) {
-            return null;
-        }
-
-        return 'El servicio de Cliente Nuevo solo recibe el PDF de la firma y máximo 3 imágenes JPG o PNG. Estos archivos quedaron guardados en TUTI: '.implode(', ', $skipped).'.';
-    }
-
-    /**
-     * @param  array<int, string>  $problems
-     */
-    private function joinWarnings(?string $skippedWarning, array $problems): ?string
+    private function activityMediaWarning(array $skipped, array $body): ?string
     {
         $parts = [];
-        if ($skippedWarning) {
-            $parts[] = $skippedWarning;
+        if ($skipped !== []) {
+            $parts[] = 'El servicio de Cliente Nuevo solo recibe el PDF de la firma y máximo 3 imágenes JPG o PNG. Estos archivos quedaron guardados en TUTI: '.implode(', ', $skipped).'.';
+        }
+
+        $problems = [];
+        $images = is_array($body['imagenes'] ?? null) ? $body['imagenes'] : [];
+        foreach ($images as $key => $value) {
+            if ($key === 'guardado') {
+                continue;
+            }
+            foreach (is_array($value) ? $value : [$value] as $item) {
+                if (is_string($item) && trim($item) !== '') {
+                    $problems[] = trim($item);
+                }
+            }
         }
         if ($problems !== []) {
             $parts[] = 'El servicio externo reportó: '.implode(' ', $problems);
@@ -321,7 +288,10 @@ class NewClientService
         return $parts === [] ? null : implode(' ', $parts);
     }
 
-    private function pdfWasStored(array $body): bool
+    /**
+     * @param  array<string, mixed>  $body
+     */
+    private function activityPdfWasStored(array $body): bool
     {
         if (! array_key_exists('bdPdf', $body)) {
             return true;
@@ -338,29 +308,36 @@ class NewClientService
         return (bool) $value;
     }
 
-    /**
-     * @return array<int, string>
-     */
-    private function mediaProblemMessages(array $body): array
+    private function fileBytes(UploadedFile $file): string
     {
-        $imagenes = data_get($body, 'imagenes', []);
-        if (! is_array($imagenes)) {
-            return [];
+        $bytes = $file->getContent();
+
+        return is_string($bytes) ? $bytes : '';
+    }
+
+    private function imageKind(string $bytes): ?string
+    {
+        if (str_starts_with($bytes, "\xFF\xD8\xFF")) {
+            return 'jpeg';
         }
 
-        $messages = [];
-        foreach ($imagenes as $key => $value) {
-            if ($key === 'guardado') {
-                continue;
-            }
-            foreach (Arr::wrap($value) as $item) {
-                if (is_string($item) && trim($item) !== '') {
-                    $messages[] = trim($item);
-                }
-            }
+        if (str_starts_with($bytes, "\x89PNG\r\n\x1a\n")) {
+            return 'png';
         }
 
-        return $messages;
+        return null;
+    }
+
+    private function safeUploadName(string $original, string $extension, int $index): string
+    {
+        $base = Str::ascii((string) pathinfo($original, PATHINFO_FILENAME));
+        $base = preg_replace('/[^A-Za-z0-9_-]+/', '-', $base) ?: '';
+        $base = trim((string) $base, '-_');
+        if ($base === '') {
+            $base = 'documento-'.$index;
+        }
+
+        return $base.'.'.$extension;
     }
 
     private function buildClientXml(array $data): string
@@ -374,11 +351,14 @@ class NewClientService
             'DiaRecorrido', 'Posicion', 'Pep',
         ];
 
-        // For NIT clients (persona jurídica) the ERP must receive the razón
-        // social as the client name, not the commercial contact's name.
-        $razonSocial = trim((string) ($data['RazonSocial'] ?? ''));
-        if ((int) ($data['TipoDocumento'] ?? 0) === 3 && $razonSocial !== '') {
-            $data['PrimerNombre'] = $razonSocial;
+        // Persona jurídica is the only case where the ERP must receive the
+        // razón social as the client name. Clearing the apellidos is what makes
+        // Activity treat the account as jurídica ("si no hay nombres/apellidos,
+        // NombreNegocio se usa como RazonSocial"). Cédula, cédula de extranjería,
+        // PPT, and an explicit persona natural — even with NIT — keep the
+        // person's name so the account is not created as persona jurídica.
+        if ($this->shouldSendRazonSocialAsClientName($data)) {
+            $data['PrimerNombre'] = trim((string) $data['RazonSocial']);
             $data['SegundoNombre'] = '';
             $data['PrimerApellido'] = '';
             $data['SegundoApellido'] = '';
@@ -394,6 +374,28 @@ class NewClientService
         $xml .= '</ClienteNuevo>';
 
         return $xml;
+    }
+
+    /**
+     * Jurídica only. A cédula (1), cédula de extranjería (2) or PPT (4) is always
+     * a natural person. NIT (3) is jurídica unless the seller explicitly chose
+     * persona natural (persona natural con NIT).
+     */
+    private function shouldSendRazonSocialAsClientName(array $data): bool
+    {
+        $tipo = (int) ($data['TipoDocumento'] ?? 0);
+        if (in_array($tipo, [1, 2, 4], true)) {
+            return false;
+        }
+
+        $persona = $data['TipoPersona'] ?? null;
+        if ($persona === 'natural') {
+            return false;
+        }
+
+        $razonSocial = trim((string) ($data['RazonSocial'] ?? ''));
+
+        return $tipo === 3 && $razonSocial !== '';
     }
 
     /**

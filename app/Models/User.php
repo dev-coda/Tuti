@@ -74,6 +74,8 @@ class User extends Authenticatable
     const CLIENT_STATUS_CLIENTE = 'cliente';
     const CLIENT_STATUS_RECHAZADO = 'rechazado';
 
+    public const STAFF_SELLER_ROLES = ['seller', 'supervisor', 'supernumerario'];
+
     private const INTERNAL_EMAIL_SUFFIXES = [
         '@tuti',
         '@tuti.com',
@@ -109,6 +111,33 @@ class User extends Authenticatable
         return $this->belongsTo(City::class);
     }
 
+    /**
+     * Catalog city used for shipping pilots / force-date.
+     * Prefer explicit city_id; otherwise map Dynamics city_code (DANE) → cities.id.
+     */
+    public function resolvedCityId(): ?int
+    {
+        if ($this->city_id) {
+            return (int) $this->city_id;
+        }
+
+        return City::findIdByDaneCode($this->city_code);
+    }
+
+    public function resolvedCity(): ?City
+    {
+        $id = $this->resolvedCityId();
+        if ($id === null) {
+            return null;
+        }
+
+        if ($this->relationLoaded('city') && $this->city && (int) $this->city->id === $id) {
+            return $this->city;
+        }
+
+        return City::query()->with('state')->find($id);
+    }
+
     public function state()
     {
         return $this->belongsTo(State::class);
@@ -132,15 +161,6 @@ class User extends Authenticatable
         return $this->hasMany(SupervisorRoute::class)->orderBy('zone')->orderBy('route');
     }
 
-    public const STAFF_SELLER_ROLES = ['seller', 'supervisor', 'supernumerario'];
-
-    public function resolvedCity(): ?City
-    {
-        // Prod adaptation: stage maps city_code (DANE) via City::findIdByDaneCode,
-        // which does not exist on master. city_id relation is the prod signal.
-        return $this->city;
-    }
-
     public function isStaffSeller(): bool
     {
         return $this->hasAnyRole(self::STAFF_SELLER_ROLES);
@@ -159,6 +179,7 @@ class User extends Authenticatable
         }
 
         // Missing attribute keeps the historical behavior: the role covers every zone.
+        // Admins turn it off per user with covers_all_zones = false.
         $flag = $this->getAttributes()['covers_all_zones'] ?? null;
         if ($flag === null || $flag === '') {
             return true;
@@ -167,43 +188,12 @@ class User extends Authenticatable
         return filter_var($flag, FILTER_VALIDATE_BOOLEAN);
     }
 
-    /** Admins cover every client; staff sellers cover only their zones/routes (or all zones when flagged). */
-    public function canServeClient(User $client): bool
-    {
-        if ($this->hasRole('admin')) {
-            return true;
-        }
-
-        if (! $this->isStaffSeller()) {
-            return false;
-        }
-
-        if ($this->coversAllZones()) {
-            return true;
-        }
-
-        $client->loadMissing('zones');
-
-        foreach ($client->zones as $zone) {
-            $zoneCode = trim((string) $zone->zone);
-            $route = trim((string) $zone->route);
-            foreach ($this->supervisedCoverages() as $coverage) {
-                if ($coverage['zone'] !== $zoneCode) {
-                    continue;
-                }
-                if ($coverage['route'] === null || $coverage['route'] === '' || $coverage['route'] === $route) {
-                    return true;
-                }
-            }
-        }
-
-        return false;
-    }
-
     /**
      * Warehouse whose stock this user should see in the catalog.
-     * A mapped sales zone that is not Medellín wins; Cúcuta (CU00 zones
-     * 409/411/413) must not fall through to the Medellín MDTAT default.
+     *
+     * A mapped sales zone that is not Medellín wins. Medellín (MDTAT) is only
+     * used when the domicile city is Medellín or there is no other signal —
+     * a Cúcuta profile must not fall through to the Medellín default.
      */
     public function catalogBodegaCode(): ?string
     {
@@ -279,29 +269,39 @@ class User extends Authenticatable
     }
 
     /**
-     * @return array<int, array{zone: string, route: ?string}>
+     * Whether this staff seller can sell to the client from Mi Cuenta.
+     * Zone-wide coverage matches any ruta; a locked ruta must match.
      */
-    private function allZoneCoverages(): array
+    public function canServeClient(User $client): bool
     {
-        return ZoneRoute::query()
-            ->whereNotNull('zone')
-            ->where('zone', '!=', '')
-            ->distinct()
-            ->pluck('zone')
-            ->merge(
-                Zone::query()
-                    ->whereNotNull('zone')
-                    ->where('zone', '!=', '')
-                    ->distinct()
-                    ->pluck('zone')
-            )
-            ->map(fn ($zone) => trim((string) $zone))
-            ->filter()
-            ->unique()
-            ->sort()
-            ->values()
-            ->map(fn ($zone) => ['zone' => $zone, 'route' => null])
-            ->all();
+        if ($this->hasRole('admin')) {
+            return true;
+        }
+
+        if (! $this->isStaffSeller()) {
+            return false;
+        }
+
+        if ($this->coversAllZones()) {
+            return true;
+        }
+
+        $client->loadMissing('zones');
+
+        foreach ($client->zones as $zone) {
+            $zoneCode = trim((string) $zone->zone);
+            $route = trim((string) $zone->route);
+            foreach ($this->supervisedCoverages() as $coverage) {
+                if ($coverage['zone'] !== $zoneCode) {
+                    continue;
+                }
+                if ($coverage['route'] === null || $coverage['route'] === '' || $coverage['route'] === $route) {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -309,7 +309,7 @@ class User extends Authenticatable
      *
      * `route` is null when the assignment (or the legacy users.zone value)
      * covers every ruta in that zona. A zone-wide row subsumes specific
-     * routes in the same zona.
+     * routes in the same zona. Supernumerarios cover every zona.
      *
      * @return array<int, array{zone: string, route: ?string}>
      */
@@ -390,6 +390,32 @@ class User extends Authenticatable
             ->pluck('zone')
             ->unique()
             ->values()
+            ->all();
+    }
+
+    /**
+     * @return array<int, array{zone: string, route: ?string}>
+     */
+    private function allZoneCoverages(): array
+    {
+        return ZoneRoute::query()
+            ->whereNotNull('zone')
+            ->where('zone', '!=', '')
+            ->distinct()
+            ->pluck('zone')
+            ->merge(
+                Zone::query()
+                    ->whereNotNull('zone')
+                    ->where('zone', '!=', '')
+                    ->distinct()
+                    ->pluck('zone')
+            )
+            ->map(fn ($zone) => trim((string) $zone))
+            ->filter()
+            ->unique()
+            ->sort()
+            ->values()
+            ->map(fn ($zone) => ['zone' => $zone, 'route' => null])
             ->all();
     }
 

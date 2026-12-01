@@ -414,11 +414,15 @@ it('processes coordinadora fv workflow without creating a guide by default', fun
         expect($body)->toContain('<dyn:salesResponsible>9999</dyn:salesResponsible>');
         expect($body)->toContain('<dyn:shapeDispatch></dyn:shapeDispatch>');
         // External order number must be the third token of observationsCust
+        // (alphanumeric consecutive: TEST{id} outside production).
+        $soapConsecutive = $order->soapConsecutive();
         preg_match('/<dyn:observationsCust>(.*?)<\/dyn:observationsCust>/', $body, $matches);
         $tokens = preg_split('/\s+/', trim($matches[1]));
-        expect($tokens[2])->toBe((string) $order->id);
-        // Shipping charge travels as FL0001 line
-        expect($body)->toContain('<dyn:itemId>FL0001</dyn:itemId>');
+        expect($tokens[2])->toBe($soapConsecutive);
+        expect($body)->toContain('<dyn:detail>' . $soapConsecutive . '</dyn:detail>');
+        expect($soapConsecutive)->toBe('TEST' . $order->id);
+        // Shipping charge travels as FL00001 line
+        expect($body)->toContain('<dyn:itemId>FL00001</dyn:itemId>');
         expect($body)->toContain('<dyn:unitPrice>5000.00</dyn:unitPrice>');
 
         return true;
@@ -666,4 +670,131 @@ it('fails the express quote when the zone has no dane destination', function () 
         ->assertJson(['success' => false]);
 
     Http::assertNothingSent();
+});
+
+it('explains exactly why the quote failed when the zone has no dane destination', function () {
+    Setting::updateOrCreate(
+        ['key' => 'express_48h_enabled'],
+        ['name' => 'Express 48h', 'value' => '1', 'show' => false]
+    );
+    Cache::forget('setting_express_48h_enabled');
+
+    $zone = Zone::create([
+        'route' => 'R1', 'zone' => 'Z1', 'day' => '1', 'address' => 'Calle 1', 'code' => 'N002',
+        'zip_code' => '110111', // postal code only; no DANE resolvable
+        'fulfillment_provider_48h' => 'coordinadora',
+    ]);
+    [, , $product] = makeTaxBrandProduct();
+
+    config([
+        'services.coordinadora.oauth_url' => 'https://coordinadora.test/oauth/token',
+        'services.coordinadora.base_url' => 'https://coordinadora.test',
+        'services.coordinadora.key' => 'k',
+        'services.coordinadora.secret' => 's',
+        'services.coordinadora.origin_dane' => '05001000',
+    ]);
+    Http::fake();
+
+    session()->put('cart', [
+        ['product_id' => $product->id, 'quantity' => 1, 'price' => 10000],
+    ]);
+
+    $response = $this->getJson('/api/shipping-quote/express?zone_id=' . $zone->id)
+        ->assertStatus(422)
+        ->assertJson([
+            'success' => false,
+            'error_code' => 'missing_destination_dane',
+            'failure_category' => 'user_data',
+            'requires_user_data_update' => true,
+        ]);
+
+    expect($response->json('reason'))->toContain('no tiene código DANE de destino');
+    expect($response->json('diagnostics.zone_id'))->toBe($zone->id);
+    // The cause is local data: Coordinadora must never be called.
+    Http::assertNothingSent();
+});
+
+it('does not blame the user when the origin dane is not configured in the environment', function () {
+    Setting::updateOrCreate(
+        ['key' => 'express_48h_enabled'],
+        ['name' => 'Express 48h', 'value' => '1', 'show' => false]
+    );
+    Cache::forget('setting_express_48h_enabled');
+
+    $zone = Zone::create([
+        'route' => 'R1', 'zone' => 'Z1', 'day' => '1', 'address' => 'Calle 1', 'code' => 'N003',
+        'dane_code' => '11001000',
+        'fulfillment_provider_48h' => 'coordinadora',
+    ]);
+    [, , $product] = makeTaxBrandProduct();
+
+    config([
+        'services.coordinadora.oauth_url' => 'https://coordinadora.test/oauth/token',
+        'services.coordinadora.base_url' => 'https://coordinadora.test',
+        'services.coordinadora.key' => 'k',
+        'services.coordinadora.secret' => 's',
+        'services.coordinadora.origin_dane' => null,
+    ]);
+    Http::fake();
+
+    session()->put('cart', [
+        ['product_id' => $product->id, 'quantity' => 1, 'price' => 10000],
+    ]);
+
+    $response = $this->getJson('/api/shipping-quote/express?zone_id=' . $zone->id)
+        ->assertStatus(422)
+        ->assertJson([
+            'success' => false,
+            'error_code' => 'missing_origin_dane',
+            'failure_category' => 'server_configuration',
+            'requires_user_data_update' => false,
+        ]);
+
+    expect($response->json('reason'))->toContain('COORDINADORA_ORIGIN_DANE');
+    Http::assertNothingSent();
+});
+
+it('surfaces the coordinadora http status and body when the quote is rejected', function () {
+    Setting::updateOrCreate(
+        ['key' => 'express_48h_enabled'],
+        ['name' => 'Express 48h', 'value' => '1', 'show' => false]
+    );
+    Cache::forget('setting_express_48h_enabled');
+
+    $zone = Zone::create([
+        'route' => 'R1', 'zone' => 'Z1', 'day' => '1', 'address' => 'Calle 1', 'code' => 'N004',
+        'dane_code' => '11001000',
+        'fulfillment_provider_48h' => 'coordinadora',
+    ]);
+    [, , $product] = makeTaxBrandProduct();
+
+    config([
+        'services.coordinadora.oauth_url' => 'https://coordinadora.test/oauth/token',
+        'services.coordinadora.base_url' => 'https://coordinadora.test',
+        'services.coordinadora.key' => 'k',
+        'services.coordinadora.secret' => 's',
+        'services.coordinadora.origin_dane' => '05001000',
+    ]);
+    Http::fake([
+        'https://coordinadora.test/oauth/token' => Http::response(['access_token' => 'token', 'expires_in' => 3600], 200),
+        'https://coordinadora.test/cotizador/nacional' => Http::response(['message' => 'destino sin cobertura'], 422),
+    ]);
+
+    session()->put('cart', [
+        ['product_id' => $product->id, 'quantity' => 1, 'price' => 10000],
+    ]);
+
+    $response = $this->getJson('/api/shipping-quote/express?zone_id=' . $zone->id)
+        ->assertStatus(422)
+        ->assertJson([
+            'success' => false,
+            'error_code' => 'coordinadora_http_error',
+            'failure_category' => 'external_service',
+            'requires_user_data_update' => false,
+        ]);
+
+    expect($response->json('reason'))->toContain('HTTP 422')->toContain('destino sin cobertura');
+    expect($response->json('diagnostics.http_status'))->toBe(422);
+    expect($response->json('diagnostics.destino_dane'))->toBe('11001000');
+    expect($response->json('diagnostics.items_with_missing_weight_or_dimensions'))->toBe([]);
 });

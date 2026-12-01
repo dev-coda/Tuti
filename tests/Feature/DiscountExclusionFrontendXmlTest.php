@@ -382,11 +382,11 @@ it('auto_descuento tag matches finalPrice when only vendor discount applies', fu
 
     $loaded = freshLoadProduct($product->id);
     $tags = $loaded->getActiveTags();
-    $tagTypes = array_column($tags, 'type');
+    $descTag = collect($tags)->firstWhere('type', 'auto_descuento');
 
     expect($loaded->finalPrice['has_discount'])->toBeTrue();
-    expect($tagTypes)->toContain('auto_descuento');
-    expect(collect($tags)->firstWhere('type', 'auto_descuento')['content'])->toBe('-15%');
+    expect($descTag)->not->toBeNull();
+    expect($descTag['content'])->toBe('-15%');
 });
 
 it('auto_descuento tag aligns with finalPrice when product or brand discount exists', function () {

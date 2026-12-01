@@ -328,9 +328,8 @@ class ContactController extends Controller
     }
 
     /**
-     * Build Activity media payload: signature (or first PDF) as `pdf`, other
-     * registration files as attachments. NewClientService forwards only the
-     * signature PDF and up to three JPG/PNG images, which is what production accepts.
+     * Build Activity media payload: signature PDF, plus registration photos.
+     * Other PDFs stay on the contact in Tuti. uploadMedia sends at most 3 photos.
      *
      * @return array{0:?UploadedFile,1:array<int, UploadedFile>,2:?string}
      */
@@ -368,9 +367,6 @@ class ContactController extends Controller
         if (! $pdf && $otherPdfs !== []) {
             $pdf = array_shift($otherPdfs);
         }
-
-        // Non-signature PDFs travel with images so Activity receives every attachment.
-        $attachments = array_merge($attachments, $otherPdfs);
 
         if (! $pdf) {
             return [null, [], 'no se encontró el PDF de firma en los documentos adjuntos'];

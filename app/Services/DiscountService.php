@@ -358,7 +358,7 @@ class DiscountService
                     return in_array((int) $product->id, $ids, true);
                 }
 
-                return $volumeDiscount->products->contains($product);
+                return $volumeDiscount->products->contains('id', $product->id);
             case 'categories':
                 return $product->categories->whereIn('id', $volumeDiscount->applies_to_ids ?? [])->isNotEmpty();
             case 'brands':

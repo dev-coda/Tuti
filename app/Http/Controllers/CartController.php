@@ -19,6 +19,7 @@ use App\Repositories\UserRepository;
 use App\Services\BonificationCheckoutService;
 use App\Services\CouponService;
 use App\Services\DraftOrderReconciliationService;
+use App\Services\Shipping\CoordinadoraQuoteException;
 use App\Services\Shipping\CoordinadoraQuoteService;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -154,8 +155,18 @@ class CartController extends Controller
             }
         }
 
+        $targetUser = $client ?? $user;
+        if ($zoneOptions->isEmpty()) {
+            $placeholderZone = app(\App\Services\DepartmentPlaceholderZoneService::class)
+                ->ensureZoneForUser($targetUser);
+            if ($placeholderZone) {
+                $zoneOptions = collect([$placeholderZone]);
+            }
+        }
+
         // When inventory is enabled, hide addresses whose logistics zone has no bodega mapping.
         // This prevents users from selecting an address that will fail at checkout.
+        // Placeholder cabecera zones stay visible — they are the no-sucursal fallback.
         $inventoryEnabledRaw = Setting::getByKey('inventory_enabled');
         $isInventoryEnabledForFilter = ($inventoryEnabledRaw === '1' || $inventoryEnabledRaw === 1 || $inventoryEnabledRaw === true);
 
@@ -163,7 +174,9 @@ class CartController extends Controller
             $zoneCodes = $zoneOptions->pluck('zone')->filter()->unique()->values();
             $bodegaByZone = $zoneCodes->mapWithKeys(fn ($code) => [$code => ZoneWarehouse::getBodegaForZone($code)]);
 
-            $filtered = $zoneOptions->filter(fn ($z) => $z->zone && ($bodegaByZone[$z->zone] ?? null) !== null);
+            $filtered = $zoneOptions->filter(
+                fn ($z) => $z->isPlaceholder() || ($z->zone && ($bodegaByZone[$z->zone] ?? null) !== null)
+            );
 
             if ($filtered->isEmpty()) {
                 \Log::warning('All zones filtered out — no bodega mapping for any address', [
@@ -179,8 +192,6 @@ class CartController extends Controller
         $products = [];
         $total_cart = 0;
 
-        // Check if the target user has orders - needed for discount calculations
-        $targetUser = $client ?? $user;
         $has_orders = Order::with('user')
             ->withCount('products')
             ->whereBelongsTo($targetUser)
@@ -382,11 +393,30 @@ class CartController extends Controller
 
         $bonificationPreview = $this->buildCartBonificationPreview($cart);
 
-        $cityShippingFlags = \App\Models\ShippingMethod::cityAvailabilityFlags(
-            $targetUser->city_id ? (int) $targetUser->city_id : null
-        );
+        $checkoutCityId = $targetUser->resolvedCityId();
+        $cityShippingFlags = \App\Models\ShippingMethod::cityAvailabilityFlags($checkoutCityId);
+        $isForceEnabled = Setting::isForceDeliveryDateEnabled($checkoutCityId);
 
-        $context = compact('products', 'alertVendors', 'vendorDiscountAlerts', 'zoneOptions', 'set_user', 'client', 'alertTotal', 'min_amount', 'total_cart', 'has_orders', 'appliedCoupon', 'couponDiscount', 'couponMessage', 'shippingMethods', 'cartRetentions', 'bonificationPreview', 'cityShippingFlags');
+        // Hide methods the client's city cannot use (server-side; JS also filters by zone).
+        $shippingMethods = $shippingMethods->filter(
+            fn ($m) => \App\Models\ShippingMethod::isCodeAllowedForCity($m->code, $checkoutCityId)
+        )->values();
+
+        $expressVisibilityDebug = null;
+        if (auth()->user()?->hasRole('admin')) {
+            $expressVisibilityDebug = app(\App\Services\ExpressVisibilityDebugger::class)
+                ->forUser($targetUser);
+        }
+
+        $suggestedOrderConfig = app(\App\Services\SuggestedOrderService::class)->config();
+        $suggestedOrderEnabled = $suggestedOrderConfig['enabled'];
+        $suggestedOrderMeta = session('suggested_order');
+        $suggestedOrder = null;
+        if ($client && is_array($suggestedOrderMeta) && (int) ($suggestedOrderMeta['client_id'] ?? 0) === (int) $client->id) {
+            $suggestedOrder = $suggestedOrderMeta;
+        }
+
+        $context = compact('products', 'alertVendors', 'vendorDiscountAlerts', 'zoneOptions', 'set_user', 'client', 'alertTotal', 'min_amount', 'total_cart', 'has_orders', 'appliedCoupon', 'couponDiscount', 'couponMessage', 'shippingMethods', 'cartRetentions', 'bonificationPreview', 'cityShippingFlags', 'isForceEnabled', 'expressVisibilityDebug', 'suggestedOrder', 'suggestedOrderEnabled');
 
         return view('pages.cart', $context);
     }
@@ -785,7 +815,7 @@ class CartController extends Controller
         // Inventory validation based on zone/bodega
         $inventoryEnabled = Setting::getByKey('inventory_enabled');
         $isInventoryEnabled = ($inventoryEnabled === '1' || $inventoryEnabled === 1 || $inventoryEnabled === true);
-        $enforceInventoryChecks = $isInventoryEnabled && ! $isDraftClientCheckout;
+        $enforceInventoryChecks = $isInventoryEnabled && ! $isDraftClientCheckout && ! $zone?->isPlaceholder();
 
         // Bodega mapping uses logistics zone number (zones.zone, e.g. "933"), not CustRuteroID (zones.code).
         // zones.code is the stable key for checkout sucursal selection after rutero sync.
@@ -890,11 +920,12 @@ class CartController extends Controller
             );
         }
 
-        $cityId = $actingUser?->city_id ? (int) $actingUser->city_id : null;
+        $cityId = $actingUser?->resolvedCityId();
         if (! \App\Models\ShippingMethod::isCodeAllowedForCity($delivery_method, $cityId)) {
             Log::warning('Delivery method not allowed for city', [
                 'user_id' => $user_id,
                 'city_id' => $cityId,
+                'city_code' => $actingUser?->city_code,
                 'delivery_method' => $delivery_method,
             ]);
 
@@ -917,18 +948,33 @@ class CartController extends Controller
                 // (see applyExpressFreeShipping below after $finalTotal is calculated).
                 $shippingQuoteQuoted = $shippingQuoteAmount;
             } catch (\Throwable $e) {
-                Log::warning('Coordinadora quote failed during checkout', [
+                // Same classified cause the cart quote endpoint returns: log
+                // the real reason, and only blame the user's data when the
+                // failure category says so.
+                $requiresUserDataUpdate = $e instanceof CoordinadoraQuoteException && $e->requiresUserDataUpdate;
+                Log::error('[COTIZACIÓN COORDINADORA FALLÓ] ' . $e->getMessage(), [
+                    'error_code' => $e instanceof CoordinadoraQuoteException ? $e->errorCode : 'unexpected_quote_error',
+                    'failure_category' => $e instanceof CoordinadoraQuoteException ? $e->failureCategory : 'unknown',
+                    'requires_user_data_update' => $requiresUserDataUpdate,
+                    'diagnostics' => $e instanceof CoordinadoraQuoteException ? $e->diagnostics : [],
                     'zone_id' => $zone?->id,
                     'user_id' => $user_id,
-                    'message' => $e->getMessage(),
+                    'exception' => $e::class,
                     'prospect_draft' => $isDraftClientCheckout && $actingUser->isProspectClient(),
                 ]);
 
-                // Prospect drafts still keep the 48h Coordinadora promise even if quote fails
-                // (DANE / address may be incomplete until documents are validated).
-                if (! ($isDraftClientCheckout && $actingUser->isProspectClient())) {
-                    return back()->with('error', 'No pudimos cotizar el envío Coordinadora para esta dirección. Verifica el código postal o intenta de nuevo.');
+                // Prospect drafts and department-placeholder sucursales keep the 48h
+                // promise even if Coordinadora is unreachable (demo / incomplete DANE).
+                $allowQuoteFallback = ($isDraftClientCheckout && $actingUser->isProspectClient())
+                    || $zone?->isPlaceholder();
+                if (! $allowQuoteFallback) {
+                    return back()->with('error', $requiresUserDataUpdate
+                        ? 'No pudimos cotizar el envío: debes actualizar tus datos de entrega (dirección, ciudad y zona) antes de realizar el pedido.'
+                        : 'No pudimos cotizar el envío Coordinadora para esta dirección. Intenta de nuevo en unos minutos.');
                 }
+
+                $shippingQuoteAmount = 0.0;
+                $shippingQuoteQuoted = 0.0;
             }
         }
 
@@ -940,8 +986,9 @@ class CartController extends Controller
         $orderStatus = Order::STATUS_PENDING;
         $sellerVisitDate = null;
 
-        // Check if force delivery date is enabled (emergency override - bypasses waiting)
-        $forceDeliveryDate = \App\Models\Setting::getByKey('force_delivery_date_enabled') == '1';
+        // Check if force delivery date is enabled (emergency override - bypasses waiting).
+        // Cities with the flag off (express pilot) keep programmed dates / WAITING.
+        $forceDeliveryDate = Setting::isForceDeliveryDateEnabled($cityId);
 
         // Get seller visit date for Tronex orders (for logging and delay calculation)
         if ($delivery_method === Order::DELIVERY_METHOD_TRONEX && $zone) {
@@ -1430,7 +1477,7 @@ class CartController extends Controller
 
                 // Decrement inventory (only when enabled). Selected variation SKUs can map to
                 // their own synced product inventory; otherwise inventory stays on the catalog product.
-                if ($isInventoryEnabled && $p->isInventoryManaged()) {
+                if ($enforceInventoryChecks && $p->isInventoryManaged()) {
                     $variationItemId = isset($row['variation_id']) ? (int) $row['variation_id'] : null;
                     $inventory = $p->inventoryQueryForBodega($bodega, $variationItemId)?->lockForUpdate()->first();
                     $current = (int) ($inventory?->available ?? 0);
@@ -2410,6 +2457,14 @@ class CartController extends Controller
         }
 
         if ($zoneCount === 0) {
+            $placeholderZone = app(\App\Services\DepartmentPlaceholderZoneService::class)
+                ->ensureZoneForUser($actingUser);
+            if ($placeholderZone) {
+                session()->put('zone_id', $placeholderZone->id);
+
+                return ['ok' => true, 'zone' => $placeholderZone];
+            }
+
             return [
                 'ok' => false,
                 'message' => 'No hay dirección de entrega disponible. Actualiza tus datos de rutero e intenta de nuevo.',

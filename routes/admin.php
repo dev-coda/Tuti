@@ -8,6 +8,7 @@ use App\Http\Controllers\Admin\ContentController;
 use App\Http\Controllers\Admin\ContentPageController;
 use App\Http\Controllers\Admin\CouponController;
 use App\Http\Controllers\Admin\HolidayController;
+use App\Http\Controllers\Admin\InventoryIntelligenceController;
 use App\Http\Controllers\Admin\KpiController;
 use App\Http\Controllers\Admin\LabelController;
 use App\Http\Controllers\Admin\OrderController;
@@ -68,6 +69,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('customer-service-requests', [CustomerServiceRequestController::class, 'index'])->name('admin.customer-service-requests.index');
     Route::get('customer-service-requests/{customerServiceRequest}', [CustomerServiceRequestController::class, 'show'])->name('admin.customer-service-requests.show');
     Route::get('client-data-update-requests', [ClientDataUpdateRequestController::class, 'index'])->name('admin.client-data-update-requests.index');
+    Route::get('client-data-update-requests/export', [ClientDataUpdateRequestController::class, 'export'])->name('admin.client-data-update-requests.export');
+    Route::post('client-data-update-requests/load', [ClientDataUpdateRequestController::class, 'load'])->name('admin.client-data-update-requests.load');
     Route::get('client-data-update-requests/{clientDataUpdateRequest}', [ClientDataUpdateRequestController::class, 'show'])->name('admin.client-data-update-requests.show');
 
     Route::get('/documentacion', [DocumentationController::class, 'index'])->name('admin.documentation.index');
@@ -78,6 +81,14 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::prefix('kpi')->name('admin.kpi.')->group(function () {
         Route::get('/', [KpiController::class, 'index'])->name('index');
         Route::get('/export', [KpiController::class, 'export'])->name('export');
+    });
+
+    Route::prefix('inventario')->name('admin.inventory.')->group(function () {
+        Route::get('/', [InventoryIntelligenceController::class, 'index'])->name('index');
+        Route::get('/inteligencia', [InventoryIntelligenceController::class, 'intelligence'])->name('intelligence');
+        Route::get('/agente', [InventoryIntelligenceController::class, 'agent'])->name('agent');
+        Route::post('/agente', [InventoryIntelligenceController::class, 'ask'])->middleware('throttle:30,1')->name('ask');
+        Route::delete('/agente', [InventoryIntelligenceController::class, 'clearAgent'])->name('agent.clear');
     });
 
 
@@ -183,13 +194,17 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('settings/update-global-inventory', [SettingController::class, 'updateGlobalInventory'])->name('settings.update-global-inventory');
     Route::post('settings/update-express-48h', [SettingController::class, 'updateExpress48h'])->name('settings.update-express-48h');
     Route::post('settings/update-force-delivery-date', [SettingController::class, 'updateForceDeliveryDate'])->name('settings.update-force-delivery-date');
+    Route::post('settings/update-force-delivery-date-cities', [SettingController::class, 'updateForceDeliveryDateCities'])->name('settings.update-force-delivery-date-cities');
     Route::post('settings/process-waiting-orders', [SettingController::class, 'processWaitingOrders'])->name('settings.process-waiting-orders');
     Route::get('settings/mailer-config', [SettingController::class, 'mailer'])->name('settings.mailer');
     Route::post('settings/mailer-config', [SettingController::class, 'updateMailer'])->name('settings.mailer.update');
     Route::get('settings/ventas', [SettingController::class, 'ventas'])->name('settings.ventas');
     Route::post('settings/ventas', [SettingController::class, 'updateVentas'])->name('settings.ventas.update');
+    Route::get('settings/pedido-sugerido', [SettingController::class, 'pedidoSugerido'])->name('settings.pedido-sugerido');
+    Route::post('settings/pedido-sugerido', [SettingController::class, 'updatePedidoSugerido'])->name('settings.pedido-sugerido.update');
     Route::get('settings/fv-integration', [FvIntegrationController::class, 'index'])->name('settings.fv-integration');
     Route::post('settings/fv-integration/test', [FvIntegrationController::class, 'testConnection'])->name('settings.fv-integration.test');
+    Route::post('settings/fv-integration/bonificaciones', [FvIntegrationController::class, 'updateBonificaciones'])->name('settings.fv-integration.bonificaciones');
 
     // Package types (tamaños de empaque) + product dimension sync
     Route::post('package-types/sync-dimensions', [\App\Http\Controllers\Admin\PackageTypeController::class, 'syncDimensions'])->name('package-types.sync-dimensions');
@@ -197,9 +212,11 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
 
     // Shipping Methods
     Route::get('shipping-methods', [ShippingMethodController::class, 'index'])->name('shipping-methods.index');
+    Route::get('shipping-methods/diagnose-express', [ShippingMethodController::class, 'diagnose'])->name('shipping-methods.diagnose-express');
     Route::get('shipping-methods/{shippingMethod}/edit', [ShippingMethodController::class, 'edit'])->name('shipping-methods.edit');
     Route::put('shipping-methods/{shippingMethod}', [ShippingMethodController::class, 'update'])->name('shipping-methods.update');
     Route::patch('shipping-methods/{shippingMethod}/toggle', [ShippingMethodController::class, 'toggle'])->name('shipping-methods.toggle');
+    Route::patch('shipping-methods/{shippingMethod}/cities/{city}', [ShippingMethodController::class, 'toggleCity'])->name('shipping-methods.toggle-city');
 
     // Bulk Operations
     Route::prefix('bulk-operations')->name('bulk-operations.')->group(function () {
@@ -225,6 +242,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('route-cycles-template', [RouteCycleController::class, 'exportTemplate'])->name('route-cycles.template');
     Route::resource('zone-routes', ZoneRouteController::class)->only(['index', 'store', 'destroy']);
     Route::post('zone-routes/sync-from-ruteros', [ZoneRouteController::class, 'syncFromRuteros'])->name('zone-routes.sync-from-ruteros');
+    Route::get('department-placeholder-zones', [\App\Http\Controllers\Admin\DepartmentPlaceholderZoneController::class, 'index'])->name('department-placeholder-zones.index');
+    Route::put('department-placeholder-zones', [\App\Http\Controllers\Admin\DepartmentPlaceholderZoneController::class, 'update'])->name('department-placeholder-zones.update');
     Route::post('test-email', function (\Illuminate\Http\Request $request) {
         try {
             // Validate email input
@@ -284,6 +303,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
         }
     })->name('test.email');
     Route::resource('banners', BannerController::class);
+    Route::post('banners/{banner}/toggle', [BannerController::class, 'toggle'])->name('banners.toggle');
     Route::resource('featured-products', FeaturedProductController::class)->only(['index', 'store', 'destroy']);
     Route::get('featured-products/search', [FeaturedProductController::class, 'search'])->name('featured-products.search');
     Route::post('featured-products/toggle-most-sold', [FeaturedProductController::class, 'toggleMostSold'])->name('featured-products.toggle-most-sold');

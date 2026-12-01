@@ -6,6 +6,7 @@ use App\Exports\ClientOrdersExport;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Vendor;
@@ -13,13 +14,25 @@ use App\Models\Zone;
 use App\Models\ZoneRoute;
 use App\Models\ZoneWarehouse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use App\Repositories\UserRepository;
 use Maatwebsite\Excel\Facades\Excel;
 
 class OrderController extends Controller
 {
+    /**
+     * Visit days offered in Mi Ruta, same set as client registration (DiaRecorrido).
+     *
+     * @var array<string, int>
+     */
+    private const MY_ROUTE_DAYS = [
+        'LUNES' => 1,
+        'MARTES' => 2,
+        'MIERCOLES' => 3,
+        'JUEVES' => 4,
+        'VIERNES' => 5,
+    ];
+
     public function index(Request $request)
     {
         $user = auth()->user();
@@ -210,25 +223,54 @@ class OrderController extends Controller
 
     /**
      * Data for the seller "Mi Ruta" tab: routes available in the seller's zone and,
-     * once a route is selected, the clients the vendor visits today. Their rutero
-     * day is the delivery weekday (next Mon–Fri), so Friday lists Monday clients.
+     * once a route is selected, the clients on that route.
+     * With no day chosen, the list is the delivery weekday sellers work
+     * (a Friday visit lists Monday). Passing dia lists that weekday instead.
      *
-     * @return array{sellerZone:string,routeOptions:\Illuminate\Support\Collection,selectedRoute:string,searchTerm:string,clients:\Illuminate\Support\Collection|null,todayLabel:string,deliveryLabel:?string}
+     * @return array{sellerZone:string,zoneOptions:\Illuminate\Support\Collection,coversAllZones:bool,routeOptions:\Illuminate\Support\Collection,selectedRoute:string,searchTerm:string,clients:\Illuminate\Support\Collection|null,todayLabel:string,deliveryLabel:?string,dayOptions:array<int, string>,selectedDay:string,selectedDayLabel:string,filtersByToday:bool}
      */
     private function buildMyRouteData(User $user, Request $request): array
     {
         $coversAllZones = $user->canBrowseAllZones();
         $zoneOptions = $coversAllZones
-            ? Zone::query()->whereNotNull('zone')->where('zone', '!=', '')->distinct()->orderBy('zone')->pluck('zone')->map(fn ($zone) => trim((string) $zone))->filter()->unique()->values()
+            ? Zone::query()
+                ->whereNotNull('zone')
+                ->where('zone', '!=', '')
+                ->distinct()
+                ->orderBy('zone')
+                ->pluck('zone')
+                ->map(fn ($zone) => trim((string) $zone))
+                ->filter()
+                ->unique()
+                ->values()
             : collect();
-        $sellerZone = $coversAllZones ? trim((string) $request->input('zona', '')) : trim((string) $user->zone);
+
+        $sellerZone = $coversAllZones
+            ? trim((string) $request->input('zona', ''))
+            : trim((string) $user->zone);
         if (! $coversAllZones && $sellerZone === '' && $user->hasRole('supervisor')) {
             $sellerZone = (string) ($user->supervisedCoverages()[0]['zone'] ?? '');
         }
         if ($coversAllZones && ($sellerZone === '' || ! $zoneOptions->contains($sellerZone))) {
             $sellerZone = '';
         }
+
         $today = Carbon::now($this->sellerReportTimezone());
+        $requestedDay = $this->normalizeRouteDay((string) $request->input('dia', ''));
+        $deliveryDow = Zone::deliveryDayOfWeekForVisitOn($today);
+        if ($requestedDay !== null) {
+            $filterDow = self::MY_ROUTE_DAYS[$requestedDay];
+            $selectedDay = $requestedDay;
+            $filtersByToday = false;
+        } else {
+            $filterDow = $deliveryDow;
+            $matched = array_search($deliveryDow, self::MY_ROUTE_DAYS, true);
+            $selectedDay = $matched === false ? '' : (string) $matched;
+            $filtersByToday = true;
+        }
+        $selectedDayLabel = $selectedDay !== ''
+            ? ucfirst(strtolower($selectedDay))
+            : $today->locale('es')->isoFormat('dddd');
 
         $routeOptions = $sellerZone === ''
             ? collect()
@@ -249,8 +291,6 @@ class OrderController extends Controller
 
         $clients = null;
         if ($selectedRoute !== '') {
-            $deliveryDow = Zone::deliveryDayOfWeekForVisitOn($today);
-
             $clients = Zone::query()
                 ->with([
                     'user:id,name,document,business_name,phone,mobile_phone,whatsapp,email,order_sequence,city_id',
@@ -260,7 +300,7 @@ class OrderController extends Controller
                 ->where('route', $selectedRoute)
                 ->get()
                 ->filter(fn (Zone $zone) => $zone->user !== null
-                    && Zone::carbonDayOfWeekFromDay($zone->day) === $deliveryDow)
+                    && Zone::carbonDayOfWeekFromDay($zone->day) === $filterDow)
                 ->sortBy(function (Zone $zone) {
                     // Visit order (aOrden) first when available, then name.
                     $sequence = (int) ($zone->user->order_sequence ?? 0);
@@ -294,7 +334,24 @@ class OrderController extends Controller
             'clients' => $clients,
             'todayLabel' => $today->locale('es')->isoFormat('dddd D [de] MMMM'),
             'deliveryLabel' => Zone::weekdayLabelFromDay((string) Zone::deliveryDayOfWeekForVisitOn($today)),
+            'dayOptions' => array_keys(self::MY_ROUTE_DAYS),
+            'selectedDay' => $selectedDay,
+            'selectedDayLabel' => $selectedDayLabel,
+            'filtersByToday' => $filtersByToday,
         ];
+    }
+
+    private function normalizeRouteDay(string $day): ?string
+    {
+        $normalized = strtr(mb_strtoupper(trim($day), 'UTF-8'), [
+            'Á' => 'A',
+            'É' => 'E',
+            'Í' => 'I',
+            'Ó' => 'O',
+            'Ú' => 'U',
+        ]);
+
+        return array_key_exists($normalized, self::MY_ROUTE_DAYS) ? $normalized : null;
     }
 
     public function export(Request $request)
@@ -539,7 +596,7 @@ class OrderController extends Controller
     }
 
     /**
-     * @return array{q:string,order_id:string,from_date:string,to_date:string,status_id:string}
+     * @return array{q:string,order_id:string,from_date:string,to_date:string,status_id:string,client_id:string}
      */
     private function extractOrderFilters(Request $request, string $prefix = ''): array
     {
@@ -565,6 +622,13 @@ class OrderController extends Controller
         return $client;
     }
 
+    /**
+     * Staff land on today's orders. "Todos" (all=1) and a client history link
+     * leave the range open so pedidos anteriores stay visible.
+     *
+     * @param  array{q:string,order_id:string,from_date:string,to_date:string,status_id:string,client_id?:string}  $filters
+     * @return array{q:string,order_id:string,from_date:string,to_date:string,status_id:string,client_id?:string}
+     */
     private function applyStaffDefaultDateRange(array $filters, User $user, Request $request): array
     {
         if (! $user->isStaffSeller() || $request->boolean('all') || ($filters['client_id'] ?? '') !== '') {

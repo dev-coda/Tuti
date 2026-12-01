@@ -8,7 +8,7 @@
         <div class="flex items-center justify-between">
             <div>
                 <h1 class="text-xl font-semibold text-gray-900 sm:text-2xl">Ventas Diarias</h1>
-                <p class="text-sm text-gray-500 mt-1">Reporte diario de ventas, pedidos y ticket promedio</p>
+                <p class="text-sm text-gray-500 mt-1">Reporte diario de ventas, pedidos y ticket promedio. Todos los montos incluyen IVA.</p>
             </div>
         </div>
     </div>
@@ -34,7 +34,7 @@
         <div class="bg-white border border-gray-200 rounded-lg shadow-sm p-6">
             <div class="flex items-center justify-between">
                 <div>
-                    <p class="text-sm font-medium text-gray-500">Ventas Totales</p>
+                    <p class="text-sm font-medium text-gray-500">Ventas Totales con IVA</p>
                     <p class="text-3xl font-bold text-green-600 mt-2">${{ number_format($kpis['total_sales'], 0, ',', '.') }}</p>
                 </div>
                 <div class="flex-shrink-0 w-12 h-12 bg-green-100 rounded-lg flex items-center justify-center">
@@ -49,7 +49,7 @@
         <div class="bg-white border border-gray-200 rounded-lg shadow-sm p-6">
             <div class="flex items-center justify-between">
                 <div>
-                    <p class="text-sm font-medium text-gray-500">Ticket Promedio</p>
+                    <p class="text-sm font-medium text-gray-500">Ticket Promedio con IVA</p>
                     <p class="text-3xl font-bold text-orange-600 mt-2">${{ number_format($kpis['avg_ticket'], 0, ',', '.') }}</p>
                 </div>
                 <div class="flex-shrink-0 w-12 h-12 bg-orange-100 rounded-lg flex items-center justify-center">
@@ -149,7 +149,7 @@
                             Zona / Ruta
                         </th>
                         <th scope="col" class="px-4 py-3 text-right text-xs font-medium text-gray-500 uppercase tracking-wider">
-                            Valor
+                            Valor con IVA
                         </th>
                         <th scope="col" class="px-4 py-3 text-center text-xs font-medium text-gray-500 uppercase tracking-wider">
                             Estado

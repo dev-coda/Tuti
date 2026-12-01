@@ -8,6 +8,7 @@ use function Pest\Laravel\actingAs;
 beforeEach(function () {
     Role::firstOrCreate(['name' => 'seller', 'guard_name' => 'web']);
     Role::firstOrCreate(['name' => 'supervisor', 'guard_name' => 'web']);
+    Role::firstOrCreate(['name' => 'supernumerario', 'guard_name' => 'web']);
 });
 
 it('shows the seller report accordion to admins and hides it from clients', function () {
@@ -46,6 +47,25 @@ it('hides the direcciones tab from seller mi cuenta', function () {
     $seller->assignRole('seller');
 
     actingAs($seller)
+        ->get(route('clients.orders.index'))
+        ->assertOk()
+        ->assertSee('data-tab-trigger="mi-ruta"', false)
+        ->assertSee('data-tab-trigger="orders"', false)
+        ->assertDontSee('data-tab-trigger="orders-today"', false)
+        ->assertSee('Mi Ruta')
+        ->assertSee('Pedidos')
+        ->assertDontSee('Pedidos del dia')
+        ->assertDontSee('data-tab-trigger="addresses"', false)
+        ->assertSee('id="seller-dashboard"', false)
+        ->assertSee('id="kpi-pedidos"', false)
+        ->assertSee('id="dash-accordion"', false);
+});
+
+it('shows seller tabs and hides direcciones for supernumerario mi cuenta', function () {
+    $staff = User::factory()->create();
+    $staff->assignRole('supernumerario');
+
+    actingAs($staff)
         ->get(route('clients.orders.index'))
         ->assertOk()
         ->assertSee('data-tab-trigger="mi-ruta"', false)

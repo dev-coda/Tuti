@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\City;
 use App\Models\User;
+use App\Services\DepartmentPlaceholderZoneService;
 use Illuminate\Support\Str;
 use InvalidArgumentException;
 
@@ -26,7 +27,20 @@ class PendingClientProvisioningService
         $document = $this->normalizeDocument((string) ($validated['Documento'] ?? ''));
         $businessName = trim((string) ($validated['NombreNegocio'] ?? ''));
         $legalName = trim((string) ($validated['RazonSocial'] ?? ''));
-        $displayName = $legalName !== '' ? $legalName : ($businessName !== '' ? $businessName : 'Cliente '.$document);
+        $personName = trim(implode(' ', array_filter([
+            $validated['PrimerNombre'] ?? '',
+            $validated['SegundoNombre'] ?? '',
+            $validated['PrimerApellido'] ?? '',
+            $validated['SegundoApellido'] ?? '',
+        ])));
+        // Persona natural is the person, not the razón social. Using the razón
+        // social as the account name is what made cédula clients look like
+        // personas jurídicas after registration.
+        if (($validated['TipoPersona'] ?? null) === 'natural' && $personName !== '') {
+            $displayName = $personName;
+        } else {
+            $displayName = $legalName !== '' ? $legalName : ($businessName !== '' ? $businessName : 'Cliente '.$document);
+        }
 
         $user = User::query()->where('document', $document)->first();
         $email = $this->resolveRegistrationEmail($validated['Correo'] ?? null, $document, $user?->id);
@@ -86,6 +100,10 @@ class PendingClientProvisioningService
             $this->ensureProspectPlaceholderZone($user, $validated);
         } else {
             $this->syncPlaceholderZone($user, $validated);
+        }
+
+        if ($user->zones()->count() === 0) {
+            app(DepartmentPlaceholderZoneService::class)->ensureZoneForUser($user->fresh('city'));
         }
 
         return $user->fresh(['zones']);
@@ -253,6 +271,19 @@ class PendingClientProvisioningService
             return;
         }
 
+        $fromCatalog = app(DepartmentPlaceholderZoneService::class)
+            ->ensureZoneForUser($user->fresh(['city.state']));
+        if ($fromCatalog) {
+            if (! empty($payload['Direccion']) || ! empty($payload['Barrio'])) {
+                $address = trim(((string) ($payload['Direccion'] ?? '')).' '.((string) ($payload['Barrio'] ?? '')));
+                if ($address !== '') {
+                    $fromCatalog->update(['address' => $address]);
+                }
+            }
+
+            return;
+        }
+
         $address = trim(((string) ($payload['Direccion'] ?? '')).' '.((string) ($payload['Barrio'] ?? '')));
 
         $user->zones()->create([
@@ -261,6 +292,7 @@ class PendingClientProvisioningService
             'day' => '',
             'address' => $address !== '' ? $address : 'Dirección prospecto pendiente de validación',
             'code' => null,
+            'is_placeholder' => true,
         ]);
     }
 }

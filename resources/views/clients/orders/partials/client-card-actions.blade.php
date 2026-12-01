@@ -4,13 +4,14 @@
     $returnRoute = $returnRoute ?? null;
     $returnZona = $returnZona ?? null;
     $returnSearch = $returnSearch ?? null;
+    $returnDay = $returnDay ?? null;
     $showPreviousOrders = $showPreviousOrders ?? true;
     $suggestedOrderEnabled = $suggestedOrderEnabled ?? false;
 @endphp
 
 @if($showPreviousOrders)
     <x-account-record-action
-        :href="route('clients.orders.index', array_filter(['tab' => 'orders', 'all' => 1, 'client_id' => $client->id, 'return_ruta' => $returnRoute, 'return_zona' => $returnZona, 'ruta_q' => $returnSearch]))"
+        :href="route('clients.orders.index', array_filter(['tab' => 'orders', 'all' => 1, 'client_id' => $client->id, 'return_ruta' => $returnRoute, 'return_zona' => $returnZona, 'return_dia' => $returnDay, 'ruta_q' => $returnSearch]))"
         data-client-orders
     >
         Pedidos anteriores
@@ -19,7 +20,7 @@
 
 @if($client->document)
     @if($clientZone)
-        <x-account-record-action :href="route('client-data-updates.edit', array_filter(['zone' => $clientZone->id, 'return_tab' => $returnTab, 'zona' => $returnZona, 'ruta' => $returnRoute, 'ruta_q' => $returnSearch]))">
+        <x-account-record-action :href="route('client-data-updates.edit', array_filter(['zone' => $clientZone->id, 'return_tab' => $returnTab, 'zona' => $returnZona, 'ruta' => $returnRoute, 'dia' => $returnDay, 'ruta_q' => $returnSearch]))">
             Actualizar datos
         </x-account-record-action>
     @endif

@@ -46,7 +46,9 @@ class PromocionController extends Controller
      */
     public function store(Request $request)
     {
-        $this->normalizeIdList($request, 'level_ids');
+        $request->merge([
+            'level_ids' => $this->idList($request->input('level_ids')),
+        ]);
 
         $validate = $request->validate([
             'name' => 'required|string|max:255',
@@ -104,7 +106,9 @@ class PromocionController extends Controller
      */
     public function update(Request $request, Promocion $promocion)
     {
-        $this->normalizeIdList($request, 'level_ids');
+        $request->merge([
+            'level_ids' => $this->idList($request->input('level_ids')),
+        ]);
 
         $validate = $request->validate([
             'name' => 'required|string|max:255',
@@ -145,25 +149,27 @@ class PromocionController extends Controller
     }
 
     /**
-     * The picker posts selected ids as a JSON string. Validation expects an array.
+     * @return array<int, int>
      */
-    private function normalizeIdList(Request $request, string $key): void
+    private function idList(mixed $value): array
     {
-        $value = $request->input($key);
-        if (! is_string($value)) {
-            return;
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed === '') {
+                return [];
+            }
+            $decoded = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $value = $decoded;
+            } else {
+                $value = preg_split('/\s*,\s*/', $trimmed) ?: [];
+            }
         }
 
-        $trimmed = trim($value);
-        if ($trimmed === '') {
-            $request->merge([$key => null]);
-
-            return;
+        if (! is_array($value)) {
+            return [];
         }
 
-        $decoded = json_decode($trimmed, true);
-        if (is_array($decoded)) {
-            $request->merge([$key => array_values(array_map('intval', $decoded))]);
-        }
+        return array_values(array_unique(array_filter(array_map('intval', $value))));
     }
 }

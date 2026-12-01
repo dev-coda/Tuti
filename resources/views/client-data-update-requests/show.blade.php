@@ -19,9 +19,38 @@
             </div>
             <div>
                 <p class="text-gray-500">Estado</p>
-                <p class="font-medium text-gray-900">{{ $updateRequest->read_at ? 'Leído' : 'Nuevo' }}</p>
+                <p class="font-medium text-gray-900">{{ $updateRequest->statusLabel() }}</p>
+            </div>
+            <div>
+                <p class="text-gray-500">CustRuteroID</p>
+                <p class="font-medium text-gray-900">{{ $updateRequest->zone?->code ?: '-' }}</p>
+            </div>
+            <div>
+                <p class="text-gray-500">Carga a Dynamics</p>
+                <p class="font-medium text-gray-900">
+                    {{ $updateRequest->dynamics_loaded_at ? $updateRequest->dynamics_loaded_at->format('d/m/Y H:i') : 'Pendiente' }}
+                </p>
+                @if($updateRequest->loadedBy)
+                    <p class="text-xs text-gray-500">Por {{ $updateRequest->loadedBy->name }}</p>
+                @endif
             </div>
         </div>
+
+        @if($updateRequest->dynamics_message)
+            <div class="mb-6 p-4 rounded-lg text-sm {{ $updateRequest->dynamics_status === \App\Models\ClientDataUpdateRequest::DYNAMICS_LOADED ? 'bg-green-50 border border-green-200 text-green-900' : 'bg-red-50 border border-red-200 text-red-900' }}">
+                {{ $updateRequest->dynamics_message }}
+            </div>
+        @endif
+
+        @if($updateRequest->dynamics_status !== \App\Models\ClientDataUpdateRequest::DYNAMICS_LOADED)
+            <form method="POST" action="{{ route('admin.client-data-update-requests.load') }}" class="mb-6" onsubmit="return confirm('Se enviará esta solicitud a Dynamics. ¿Continuar?')">
+                @csrf
+                <input type="hidden" name="ids[]" value="{{ $updateRequest->id }}">
+                <button type="submit" class="px-4 py-2 bg-emerald-600 text-white text-sm font-medium rounded-lg hover:bg-emerald-700">
+                    Cargar esta solicitud a Dynamics
+                </button>
+            </form>
+        @endif
 
         <h2 class="text-lg font-semibold text-gray-900 mb-3">Datos solicitados</h2>
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">

@@ -130,6 +130,23 @@ class Order extends Model
     }
 
     /**
+     * Alphanumeric consecutive sent to Dynamics SOAP (orderSales, salesCons,
+     * FV detail / ConsecVta). DB id stays numeric; only the SOAP payload changes.
+     *
+     * Non-production defaults to TEST{id}. Override with SOAP_ORDER_CONSECUTIVE_PREFIX.
+     */
+    public function soapConsecutive(): string
+    {
+        $prefix = config('microsoft.order_consecutive_prefix');
+
+        if ($prefix === null) {
+            $prefix = app()->environment('production') ? '' : 'TEST';
+        }
+
+        return (string) $prefix . $this->id;
+    }
+
+    /**
      * Restrict a query to orders that transmit through the FV flow.
      */
     public function scopeFvFulfilled($query)
@@ -325,20 +342,38 @@ class Order extends Model
 
         $sum = 0.0;
         foreach ($this->products as $line) {
-            $sum += $this->lineMerchandiseWithTax($line);
+            $withTax = $this->lineTotalWithTax($line);
+            if ($withTax === null) {
+                return null;
+            }
+            $sum += $withTax;
         }
 
         return round($sum, 2);
     }
 
     /**
-     * Tax-inclusive net for one line. Same basis as totalWithTax() and the seller report.
+     * Tax-inclusive merchandise for one line (lista / SOAP basis + IVA).
+     * lineMerchandiseWithTax keeps the name the seller report already calls.
      */
     public function lineMerchandiseWithTax(OrderProduct $line): float
     {
+        return (float) ($this->lineTotalWithTax($line) ?? 0.0);
+    }
+
+    /**
+     * Tax-inclusive merchandise for one line. Null when the net cannot be priced.
+     */
+    public function lineTotalWithTax(OrderProduct $line): ?float
+    {
+        $exclusive = $this->lineExclusiveNet($line);
+        if ($exclusive === null) {
+            return null;
+        }
+
         $taxPct = (float) (optional($line->product?->tax)->tax ?? 0);
 
-        return amount_with_tax($this->lineExclusiveNet($line), $taxPct);
+        return amount_with_tax($exclusive, $taxPct);
     }
 
     /**

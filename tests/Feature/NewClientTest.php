@@ -195,6 +195,20 @@ it('rejects more than 6 documents for juridica', function () {
         ->assertSessionHasErrors('documents');
 });
 
+it('accepts an image of 3 MB and rejects a larger one', function () {
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'documents' => [UploadedFile::fake()->image('cedula.jpg')->size(3 * 1024)],
+        ]))
+        ->assertSessionDoesntHaveErrors('documents.0');
+
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'documents' => [UploadedFile::fake()->image('cedula.jpg')->size(3 * 1024 + 1)],
+        ]))
+        ->assertSessionHasErrors('documents.0');
+});
+
 it('rejects unsupported document files', function () {
     actingAs($this->seller)
         ->post(route('new-client.store'), [
@@ -648,13 +662,94 @@ it('keeps the contact name for natural person clients', function () {
     $xml = $method->invoke($service, [
         'Documento' => '123456789',
         'TipoDocumento' => 1,
-        'RazonSocial' => 'JUAN PEREZ',
+        'TipoPersona' => 'juridica',
+        'RazonSocial' => 'TIENDA EL SOL SAS',
         'PrimerNombre' => 'JUAN',
         'PrimerApellido' => 'PEREZ',
     ]);
 
-    expect($xml)->toContain('<PrimerNombre>JUAN</PrimerNombre>')
-        ->toContain('<PrimerApellido>PEREZ</PrimerApellido>');
+    expect($xml)->toContain('<TipoDocumento>1</TipoDocumento>')
+        ->toContain('<PrimerNombre>JUAN</PrimerNombre>')
+        ->toContain('<PrimerApellido>PEREZ</PrimerApellido>')
+        ->not->toContain('TIENDA EL SOL SAS');
+});
+
+it('keeps the person name when a NIT is explicitly persona natural', function () {
+    $service = new NewClientService();
+
+    $reflection = new ReflectionClass($service);
+    $method = $reflection->getMethod('buildClientXml');
+    $method->setAccessible(true);
+
+    $xml = $method->invoke($service, [
+        'Documento' => '1234567890',
+        'TipoDocumento' => 3,
+        'TipoPersona' => 'natural',
+        'RazonSocial' => 'TIENDA YAZMIN',
+        'PrimerNombre' => 'YAZMIN',
+        'PrimerApellido' => 'MUNOZ',
+        'NombreNegocio' => 'TIENDA YAZMIN',
+    ]);
+
+    expect($xml)->toContain('<TipoDocumento>3</TipoDocumento>')
+        ->toContain('<PrimerNombre>YAZMIN</PrimerNombre>')
+        ->toContain('<PrimerApellido>MUNOZ</PrimerApellido>')
+        ->not->toContain('<PrimerNombre>TIENDA YAZMIN</PrimerNombre>');
+});
+
+it('registers a cedula with verification digit as persona natural', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    Contact::withoutEvents(function () {
+        Contact::create([
+            'person_type' => 'juridica',
+            'name' => 'TIENDA VIEJA SAS',
+            'nit' => '1234567890',
+            'email' => 'vieja@example.com',
+            'phone' => '3100000000',
+            'status' => 'interesado',
+        ]);
+    });
+
+    $captured = null;
+    $this->mock(NewClientService::class, function ($mock) use (&$captured) {
+        $mock->shouldReceive('registerClient')->once()->andReturnUsing(function (array $data) use (&$captured) {
+            $captured = $data;
+
+            return ['success' => true, 'id' => 15, 'codigo_cliente' => 'C-0015', 'message' => 'ok'];
+        });
+        $mock->shouldReceive('uploadMedia')->once()->andReturn(['success' => true, 'message' => 'ok']);
+    });
+
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '1234567890-1',
+            'TipoDocumento' => 1,
+            'TipoPersona' => 'juridica',
+            'RazonSocial' => 'Tienda Yazmin',
+            'NombreNegocio' => 'Tienda Yazmin',
+            'PrimerNombre' => 'Yazmin',
+            'PrimerApellido' => 'Munoz',
+            'Correo' => 'yazmin.nueva@example.com',
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHas('success');
+
+    expect($captured)->not->toBeNull()
+        ->and($captured['Documento'])->toBe('1234567890')
+        ->and((int) $captured['TipoDocumento'])->toBe(1)
+        ->and($captured['TipoPersona'])->toBe('natural')
+        ->and($captured['PrimerNombre'])->toBe('YAZMIN')
+        ->and($captured['PrimerApellido'])->toBe('MUNOZ');
+
+    $user = User::query()->where('document', '1234567890')->first();
+    expect($user)->not->toBeNull()
+        ->and($user->name)->toBe('YAZMIN MUNOZ');
+
+    $contact = Contact::query()->where('nit', '1234567890')->first();
+    expect($contact)->not->toBeNull()
+        ->and($contact->person_type)->toBe('natural')
+        ->and($contact->name)->toBe('YAZMIN MUNOZ');
 });
 
 it('embeds the habeas data authorization in the signature pdf', function () {
@@ -680,7 +775,7 @@ it('embeds the habeas data authorization in the signature pdf', function () {
         ->assertSessionHas('success');
 });
 
-it('sends pdf and image attachments to activity and persists contact documents', function () {
+it('stores every registration document locally and passes them to media upload', function () {
     \Illuminate\Support\Facades\Storage::fake('public');
 
     $this->mock(NewClientService::class, function ($mock) {
@@ -1049,6 +1144,8 @@ it('rejects guest self-service registration that would take over an existing cli
         $mock->shouldNotReceive('sendClientRegistrationInviteEmail');
     });
 
+    $expectedMessage = 'Este documento ya está registrado. Ya eres cliente: inicia sesión con el correo cliente.real@example.com y, si lo necesitas, actualiza tus datos desde tu cuenta.';
+
     $this->from(route('new-client.create'))
         ->post(route('new-client.store'), validNewClientPayload([
             'Documento' => '800111222',
@@ -1059,7 +1156,17 @@ it('rejects guest self-service registration that would take over an existing cli
             'Posicion' => null,
         ]))
         ->assertRedirect(route('new-client.create'))
-        ->assertSessionHasErrors('Documento');
+        ->assertSessionHasErrors(['Documento' => $expectedMessage])
+        ->assertSessionHas('existing_client', function (array $alert) use ($expectedMessage) {
+            return $alert['message'] === $expectedMessage
+                && $alert['email'] === 'cliente.real@example.com';
+        });
+
+    $this->get(route('new-client.create'))
+        ->assertOk()
+        ->assertSeeText($expectedMessage)
+        ->assertSeeText('Iniciar sesión')
+        ->assertSee(route('login'), false);
 
     $existing->refresh();
     expect($existing->email)->toBe('cliente.real@example.com')
@@ -1067,4 +1174,229 @@ it('rejects guest self-service registration that would take over an existing cli
         ->and((int) $existing->status_id)->toBe(User::ACTIVE);
 
     expect(Contact::query()->where('nit', '800111222')->exists())->toBeFalse();
+});
+
+it('matches an existing client by document digits only and ignores NIT hyphen or DV', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    User::factory()->create([
+        'document' => '800111222',
+        'email' => 'cliente.nit@example.com',
+        'client_status' => User::CLIENT_STATUS_CLIENTE,
+        'status_id' => User::ACTIVE,
+    ]);
+
+    $this->mock(NewClientService::class, function ($mock) {
+        $mock->shouldNotReceive('registerClient');
+    });
+
+    $this->mock(MailingService::class, function ($mock) {
+        $mock->shouldNotReceive('sendClientRegistrationInviteEmail');
+    });
+
+    $this->from(route('new-client.create'))
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '800111222-5',
+            'TipoDocumento' => 3,
+            'Correo' => 'otro.correo@example.com',
+            'Zona' => null,
+            'RutaZonaVentas' => null,
+            'DiaRecorrido' => null,
+            'Posicion' => null,
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHasErrors('Documento')
+        ->assertSessionHas('existing_client', function (array $alert) {
+            return $alert['email'] === 'cliente.nit@example.com'
+                && str_contains($alert['message'], 'cliente.nit@example.com');
+        });
+
+    expect(User::query()->where('email', 'otro.correo@example.com')->exists())->toBeFalse();
+});
+
+it('does not leak placeholder tuti emails when an existing cliente has no public email', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    User::factory()->create([
+        'document' => '800111222',
+        'email' => 'cliente_800111222@tuti.com',
+        'client_status' => User::CLIENT_STATUS_CLIENTE,
+        'status_id' => User::ACTIVE,
+    ]);
+
+    $this->mock(NewClientService::class, function ($mock) {
+        $mock->shouldNotReceive('registerClient');
+    });
+
+    $this->mock(MailingService::class, function ($mock) {
+        $mock->shouldNotReceive('sendClientRegistrationInviteEmail');
+    });
+
+    $expectedMessage = 'Este documento ya está registrado. Ya eres cliente: inicia sesión con el correo registrado en tu cuenta y, si lo necesitas, actualiza tus datos desde allí.';
+
+    $this->from(route('new-client.create'))
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '800111222',
+            'Correo' => 'atacante@example.com',
+            'Zona' => null,
+            'RutaZonaVentas' => null,
+            'DiaRecorrido' => null,
+            'Posicion' => null,
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHasErrors(['Documento' => $expectedMessage])
+        ->assertSessionHas('existing_client', function (array $alert) use ($expectedMessage) {
+            return $alert['message'] === $expectedMessage
+                && $alert['email'] === null;
+        });
+
+    $this->get(route('new-client.create'))
+        ->assertOk()
+        ->assertSeeText($expectedMessage)
+        ->assertDontSee('cliente_800111222@tuti.com')
+        ->assertSee(route('login'), false);
+});
+
+it('lets a guest complete self-service registration over a prospecto stub with placeholder email', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    $stub = User::factory()->create([
+        'document' => '800111222',
+        'email' => 'cliente_800111222@tuti.com',
+        'client_status' => User::CLIENT_STATUS_PROSPECTO,
+        'status_id' => User::PENDING,
+    ]);
+
+    $this->mock(NewClientService::class, function ($mock) {
+        $mock->shouldNotReceive('registerClient');
+        $mock->shouldNotReceive('uploadMedia');
+    });
+
+    $this->mock(MailingService::class, function ($mock) {
+        $mock->shouldReceive('sendClientRegistrationInviteEmail')
+            ->once()
+            ->withArgs(fn (User $user) => $user->email === 'prospecto.claim@example.com')
+            ->andReturn(true);
+    });
+
+    $this->post(route('new-client.store'), validNewClientPayload([
+        'Documento' => '800111222',
+        'Correo' => 'prospecto.claim@example.com',
+        'Zona' => null,
+        'RutaZonaVentas' => null,
+        'DiaRecorrido' => null,
+        'Posicion' => null,
+    ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHas('success')
+        ->assertSessionMissing('existing_client');
+
+    $stub->refresh();
+    expect($stub->email)->toBe('prospecto.claim@example.com')
+        ->and($stub->client_status)->toBe(User::CLIENT_STATUS_PROSPECTO);
+});
+
+it('blocks guest self-service when a prospecto already has a real login email', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    User::factory()->create([
+        'document' => '800111222',
+        'email' => 'prospecto.real@example.com',
+        'client_status' => User::CLIENT_STATUS_PROSPECTO,
+        'status_id' => User::PENDING,
+    ]);
+
+    $this->mock(NewClientService::class, function ($mock) {
+        $mock->shouldNotReceive('registerClient');
+    });
+
+    $this->mock(MailingService::class, function ($mock) {
+        $mock->shouldNotReceive('sendClientRegistrationInviteEmail');
+    });
+
+    $expectedMessage = 'Este documento ya está registrado. Inicia sesión con el correo prospecto.real@example.com y, si lo necesitas, actualiza tus datos desde tu cuenta.';
+
+    $this->from(route('new-client.create'))
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '800111222',
+            'Correo' => 'otro.prospecto@example.com',
+            'Zona' => null,
+            'RutaZonaVentas' => null,
+            'DiaRecorrido' => null,
+            'Posicion' => null,
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHasErrors(['Documento' => $expectedMessage])
+        ->assertSessionHas('existing_client', function (array $alert) {
+            return $alert['email'] === 'prospecto.real@example.com';
+        });
+});
+
+it('blocks guest self-service when a pendiente already has a real login email', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    User::factory()->create([
+        'document' => '800111222',
+        'email' => 'pendiente.real@example.com',
+        'client_status' => User::CLIENT_STATUS_PENDIENTE,
+        'status_id' => User::PENDING,
+    ]);
+
+    $this->mock(NewClientService::class, function ($mock) {
+        $mock->shouldNotReceive('registerClient');
+    });
+
+    $this->mock(MailingService::class, function ($mock) {
+        $mock->shouldNotReceive('sendClientRegistrationInviteEmail');
+    });
+
+    $this->from(route('new-client.create'))
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '800111222',
+            'Correo' => 'otro.pendiente@example.com',
+            'Zona' => null,
+            'RutaZonaVentas' => null,
+            'DiaRecorrido' => null,
+            'Posicion' => null,
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHasErrors('Documento')
+        ->assertSessionHas('existing_client', function (array $alert) {
+            return $alert['email'] === 'pendiente.real@example.com'
+                && str_contains($alert['message'], 'pendiente.real@example.com')
+                && ! str_contains($alert['message'], 'Ya eres cliente');
+        });
+});
+
+it('does not block seller registration of an existing document', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    User::factory()->create([
+        'document' => '900123456',
+        'email' => 'cliente.existente@example.com',
+        'client_status' => User::CLIENT_STATUS_CLIENTE,
+        'status_id' => User::ACTIVE,
+    ]);
+
+    $this->mock(NewClientService::class, function ($mock) {
+        $mock->shouldReceive('registerClient')->once()->andReturn([
+            'success' => true, 'id' => 91, 'codigo_cliente' => 'C-0091', 'message' => 'ok',
+        ]);
+        $mock->shouldReceive('uploadMedia')->once()->andReturn(['success' => true, 'message' => 'ok']);
+    });
+
+    $this->mock(DraftOrderReconciliationService::class, function ($mock) {
+        $mock->shouldReceive('syncUserFromRutero')->andReturn([
+            'success' => true, 'synced' => false, 'promoted' => false, 'message' => 'ok',
+        ]);
+    });
+
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '900123456',
+            'Correo' => 'cliente.existente@example.com',
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHas('success')
+        ->assertSessionMissing('existing_client');
 });

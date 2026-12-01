@@ -44,6 +44,21 @@
     </div>
     @endif
 
+    @if(session('existing_client'))
+        @php
+            $existingClientAlert = session('existing_client');
+            $existingClientMessage = is_array($existingClientAlert)
+                ? (string) ($existingClientAlert['message'] ?? '')
+                : (string) $existingClientAlert;
+        @endphp
+        <div class="mb-6 p-4 bg-amber-50 border border-amber-300 rounded-lg" role="alert" data-existing-client-alert>
+            <p class="text-amber-900 font-medium">{{ $existingClientMessage }}</p>
+            <a href="{{ route('login') }}" class="inline-flex mt-3 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-sm font-medium rounded-lg transition-colors">
+                Iniciar sesión
+            </a>
+        </div>
+    @endif
+
     @if($prefillError)
     <div class="mb-6 p-4 bg-red-50 border border-red-200 rounded-lg">
         <p class="text-red-800 font-medium">{{ $prefillError }}</p>
@@ -142,6 +157,28 @@
                 <svg class="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10 6H5a2 2 0 00-2 2v9a2 2 0 002 2h14a2 2 0 002-2V8a2 2 0 00-2-2h-5m-4 0V5a2 2 0 114 0v1m-4 0a2 2 0 104 0"></path></svg>
                 Identificación
             </h2>
+            @php
+                $selectedTipo = (string) old('TipoDocumento');
+                $selectedPersona = old('TipoPersona');
+                if (in_array($selectedTipo, ['1', '2', '4'], true)) {
+                    $selectedPersona = 'natural';
+                }
+            @endphp
+            <div class="mb-4">
+                <p class="block text-sm font-medium text-gray-700 mb-2">Tipo de persona *</p>
+                <div class="flex flex-col sm:flex-row gap-3">
+                    <label class="flex-1 flex items-center gap-3 border rounded-lg px-4 py-3 cursor-pointer">
+                        <input type="radio" name="TipoPersona" value="natural" class="text-orange-600 focus:ring-orange-500" {{ $selectedPersona === 'natural' ? 'checked' : '' }} required>
+                        <span class="text-sm font-medium text-gray-800">Persona natural</span>
+                    </label>
+                    <label class="flex-1 flex items-center gap-3 border rounded-lg px-4 py-3 cursor-pointer">
+                        <input type="radio" name="TipoPersona" value="juridica" class="text-orange-600 focus:ring-orange-500" {{ $selectedPersona === 'juridica' ? 'checked' : '' }}>
+                        <span class="text-sm font-medium text-gray-800">Persona jurídica</span>
+                    </label>
+                </div>
+                <p class="text-xs text-gray-500 mt-2">Cédula, cédula de extranjería y PPT son persona natural. Persona jurídica solo aplica para NIT.</p>
+                @error('TipoPersona') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+            </div>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
                     <label for="TipoDocumento" class="block text-sm font-medium text-gray-700 mb-1">Tipo de documento *</label>
@@ -156,7 +193,7 @@
                 <div>
                     <label for="Documento" class="block text-sm font-medium text-gray-700 mb-1">Documento *</label>
                     <input type="text" name="Documento" id="Documento" value="{{ $pref('Documento') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500 {{ $isSucursalMode && $prefillClient ? 'bg-gray-50' : '' }}" maxlength="20" placeholder="NIT o Cédula" {{ $isSucursalMode && $prefillClient ? 'readonly' : '' }} required>
-                    <p id="documento-nit-hint" class="text-xs text-amber-700 mt-1 hidden">Registra el NIT <strong>sin el dígito de verificación</strong>.</p>
+                    <p id="documento-nit-hint" class="text-xs text-amber-700 mt-1 hidden">Registra el número <strong>sin el dígito de verificación</strong>. Si el RUT trae un guión (1234567890-1), no lo incluyas: ese número se crea como NIT y la cuenta queda como persona jurídica.</p>
                     @error('Documento') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
             </div>
@@ -398,17 +435,45 @@ document.addEventListener('DOMContentLoaded', function() {
     const nombreReq = document.getElementById('nombre-req');
     const apellidoReq = document.getElementById('apellido-req');
 
+    function currentPersonType() {
+        return document.querySelector('input[name="TipoPersona"]:checked')?.value || '';
+    }
+
     function updateNameRequirements() {
-        const v = parseInt(tipoDoc.value);
-        const required = (v === 1 || v === 2 || v === 4);
+        let persona = currentPersonType();
+        let v = parseInt(tipoDoc.value || '0', 10);
+
+        // Cédula, cédula de extranjería and PPT cannot be persona jurídica.
+        if ((v === 1 || v === 2 || v === 4) && persona === 'juridica') {
+            const natural = document.querySelector('input[name="TipoPersona"][value="natural"]');
+            if (natural) natural.checked = true;
+            persona = 'natural';
+        }
+
+        // Persona jurídica is registered with NIT only.
+        if (persona === 'juridica' && v !== 3) {
+            tipoDoc.value = '3';
+            v = 3;
+        }
+
+        const required = persona === 'natural' || v === 1 || v === 2 || v === 4;
         nombreReq.classList.toggle('hidden', !required);
         apellidoReq.classList.toggle('hidden', !required);
         document.getElementById('PrimerNombre').required = required;
         document.getElementById('PrimerApellido').required = required;
-        // NITs must be registered without the verification digit.
-        document.getElementById('documento-nit-hint').classList.toggle('hidden', v !== 3);
+        // A hyphenated number (RUT verification digit) is created as NIT / persona jurídica.
+        document.getElementById('documento-nit-hint').classList.toggle('hidden', ![1, 2, 3, 4].includes(v));
     }
-    tipoDoc.addEventListener('change', updateNameRequirements);
+    tipoDoc.addEventListener('change', function() {
+        updateNameRequirements();
+        updateDocumentsHelp();
+    });
+    document.querySelectorAll('input[name="TipoPersona"]').forEach(function(radio) {
+        radio.addEventListener('change', function() {
+            updateNameRequirements();
+            updateDocumentsHelp();
+        });
+    });
     updateNameRequirements();
 
     // -- Cascading Departamento → Ciudad --
@@ -451,7 +516,8 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function getDocConfigByTipoDocumento() {
         const tipo = parseInt(tipoDoc.value || '0', 10);
-        const isJuridica = tipo === 3;
+        const persona = currentPersonType();
+        const isJuridica = persona === 'juridica' || (persona === '' && tipo === 3);
 
         if (isJuridica) {
             return {
@@ -469,7 +535,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function updateDocumentsHelp() {
         const config = getDocConfigByTipoDocumento();
         documentsHelpText.textContent = config.help;
-        documentsLimitText.textContent = `Formatos permitidos: PDF, JPG, JPEG, PNG. Máximo ${config.maxFiles} archivo(s), 5 MB por archivo.`;
+        documentsLimitText.textContent = `Formatos permitidos: PDF, JPG, JPEG, PNG. Máximo ${config.maxFiles} archivo(s). Imágenes hasta 3 MB. PDF hasta 5 MB.`;
     }
 
     if (documentsInput) {
@@ -495,8 +561,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     documentsPreview.innerHTML = '';
                     return;
                 }
-                if (file.size > 5 * 1024 * 1024) {
-                    alert('El archivo ' + file.name + ' excede los 5 MB permitidos.');
+                const isImage = file.type === 'image/jpeg' || file.type === 'image/jpg' || file.type === 'image/png' || /\.(jpe?g|png)$/i.test(file.name);
+                const limit = isImage ? 3 * 1024 * 1024 : 5 * 1024 * 1024;
+                if (file.size > limit) {
+                    alert('El archivo ' + file.name + ' excede los ' + (isImage ? '3 MB' : '5 MB') + ' permitidos.');
                     this.value = '';
                     documentsPreview.innerHTML = '';
                     return;
@@ -510,7 +578,6 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    tipoDoc.addEventListener('change', updateDocumentsHelp);
     updateDocumentsHelp();
 
     // -- Signature pad --

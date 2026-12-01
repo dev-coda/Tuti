@@ -9,7 +9,14 @@
     $routeClients = $myRoute['clients'] ?? null;
     $todayLabel = $myRoute['todayLabel'] ?? '';
     $deliveryLabel = $myRoute['deliveryLabel'] ?? '';
-    $suggestedOrderEnabled = false;
+    $dayOptions = $myRoute['dayOptions'] ?? ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES'];
+    $selectedDay = $myRoute['selectedDay'] ?? '';
+    $selectedDayLabel = $myRoute['selectedDayLabel'] ?? '';
+    $filtersByToday = $myRoute['filtersByToday'] ?? true;
+    $visitDayPhrase = $filtersByToday
+        ? 'hoy'
+        : 'el '.mb_strtolower($selectedDayLabel, 'UTF-8');
+    $suggestedOrderEnabled = app(\App\Services\SuggestedOrderService::class)->config()['enabled'];
 @endphp
 
 <div class="space-y-6">
@@ -28,6 +35,18 @@
                             @endforeach
                         </select>
                     </div>
+                    <div class="w-full sm:w-44">
+                        <label for="mi-ruta-dia" class="block text-xs font-medium text-gray-500 mb-1">Día</label>
+                        <select id="mi-ruta-dia" name="dia" data-orders-autosubmit
+                                class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
+                            @if($selectedDay === '')
+                                <option value="" selected>Hoy</option>
+                            @endif
+                            @foreach($dayOptions as $dia)
+                                <option value="{{ $dia }}" @selected($selectedDay === $dia)>{{ ucfirst(strtolower($dia)) }}</option>
+                            @endforeach
+                        </select>
+                    </div>
                     <p class="text-sm text-gray-500 sm:pb-2 whitespace-nowrap">
                         Hoy: <span class="font-medium text-gray-700 capitalize">{{ $todayLabel }}</span>
                     </p>
@@ -35,7 +54,7 @@
             </form>
         </div>
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-center text-gray-500">
-            Selecciona una zona para ver sus rutas y los clientes con visita programada para hoy.
+            Selecciona una zona para ver sus rutas y los clientes con visita programada para {{ $visitDayPhrase }}.
         </div>
     @elseif($sellerZone === '')
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-center text-gray-500">
@@ -72,6 +91,18 @@
                             @endforeach
                         </select>
                     </div>
+                    <div class="w-full sm:w-44">
+                        <label for="mi-ruta-dia-ruta" class="block text-xs font-medium text-gray-500 mb-1">Día</label>
+                        <select id="mi-ruta-dia-ruta" name="dia" data-orders-autosubmit
+                                class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
+                            @if($selectedDay === '')
+                                <option value="" selected>Hoy</option>
+                            @endif
+                            @foreach($dayOptions as $dia)
+                                <option value="{{ $dia }}" @selected($selectedDay === $dia)>{{ ucfirst(strtolower($dia)) }}</option>
+                            @endforeach
+                        </select>
+                    </div>
                     <p class="text-sm text-gray-500 sm:pb-2 whitespace-nowrap">
                         Hoy: <span class="font-medium text-gray-700 capitalize">{{ $todayLabel }}</span>
                         @if($deliveryLabel !== '')
@@ -94,7 +125,7 @@
                                 Buscar
                             </button>
                             @if($searchTerm !== '')
-                                <a href="{{ route('clients.orders.index', array_filter(['tab' => 'mi-ruta', 'zona' => $coversAllZones ? $sellerZone : null, 'ruta' => $selectedRoute])) }}"
+                                <a href="{{ route('clients.orders.index', array_filter(['tab' => 'mi-ruta', 'zona' => $coversAllZones ? $sellerZone : null, 'ruta' => $selectedRoute, 'dia' => $selectedDay !== '' ? $selectedDay : null])) }}"
                                    class="px-4 py-2 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors">
                                     Limpiar
                                 </a>
@@ -107,20 +138,20 @@
 
         @if($selectedRoute === '')
             <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-center text-gray-500">
-                Selecciona una ruta para ver los clientes con visita programada para hoy.
+                Selecciona una ruta para ver los clientes con visita programada para {{ $visitDayPhrase }}.
             </div>
         @elseif($routeClients === null || $routeClients->isEmpty())
             <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-6 text-center text-gray-500">
                 @if($searchTerm !== '')
                     No encontramos clientes en la ruta {{ $selectedRoute }} que coincidan con "{{ $searchTerm }}".
                 @else
-                    No hay clientes en la ruta {{ $selectedRoute }} con visita programada para hoy.
+                    No hay clientes en la ruta {{ $selectedRoute }} con visita programada para {{ $visitDayPhrase }}.
                 @endif
             </div>
         @else
             <div class="space-y-4">
                 <div class="flex items-center justify-between px-1">
-                    <h2 class="text-sm font-semibold text-gray-900">Clientes de la ruta {{ $selectedRoute }}</h2>
+                    <h2 class="text-sm font-semibold text-gray-900">Clientes de la ruta {{ $selectedRoute }} · {{ $filtersByToday ? 'Hoy' : $selectedDayLabel }}</h2>
                     <span class="text-xs font-medium text-gray-500">{{ $routeClients->count() }} {{ $routeClients->count() === 1 ? 'cliente' : 'clientes' }}</span>
                 </div>
 
@@ -154,6 +185,7 @@
                                 'returnRoute' => $selectedRoute,
                                 'returnZona' => $coversAllZones ? $sellerZone : null,
                                 'returnSearch' => $searchTerm !== '' ? $searchTerm : null,
+                                'returnDay' => $selectedDay !== '' ? $selectedDay : null,
                                 'suggestedOrderEnabled' => $suggestedOrderEnabled,
                             ])
                         </x-slot:actions>

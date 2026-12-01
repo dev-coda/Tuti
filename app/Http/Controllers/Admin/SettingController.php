@@ -4,7 +4,10 @@ namespace App\Http\Controllers\Admin;
 
 use App\Http\Controllers\Controller;
 use App\Models\Category;
+use App\Models\City;
+use App\Models\Order;
 use App\Models\Setting;
+use App\Models\ShippingMethod;
 use App\Models\ZoneWarehouse;
 use App\Services\MicrosoftTokenService;
 use Illuminate\Http\Request;
@@ -37,7 +40,12 @@ class SettingController extends Controller
         $unsyncedYesterday = \Illuminate\Support\Facades\Schema::hasTable('inventory_sync_logs')
             ? \App\Models\InventorySyncLog::unsyncedBodegasYesterday()
             : collect();
-        $context = compact('settings', 'syncStatus', 'unsyncedYesterday');
+        $cities = City::query()
+            ->with('state')
+            ->orderBy('name')
+            ->get();
+
+        $context = compact('settings', 'syncStatus', 'unsyncedYesterday', 'cities');
         return view('settings.index', $context);
     }
 
@@ -547,6 +555,12 @@ class SettingController extends Controller
         );
         \Illuminate\Support\Facades\Cache::forget('setting_express_48h_enabled');
 
+        // Keep the shipping_methods row in sync — cart only lists enabled methods.
+        $expressMethod = ShippingMethod::query()->where('code', Order::DELIVERY_METHOD_EXPRESS)->first();
+        if ($expressMethod) {
+            $expressMethod->update(['enabled' => $enabled === '1']);
+        }
+
         $freeShippingEnabled = isset($validated['express_free_shipping_enabled']) ? '1' : '0';
         Setting::updateOrCreate(
             ['key' => 'express_free_shipping_enabled'],
@@ -636,6 +650,37 @@ class SettingController extends Controller
     }
 
     /**
+     * Per-city exceptions for force delivery date (pilot cities can keep programmed dates).
+     */
+    public function updateForceDeliveryDateCities(Request $request)
+    {
+        $validated = $request->validate([
+            'city_force_delivery' => 'nullable|array',
+            'city_force_delivery.*' => 'in:0,1',
+        ]);
+
+        $flags = $validated['city_force_delivery'] ?? [];
+
+        foreach (City::query()->cursor() as $city) {
+            $enabled = ($flags[(string) $city->id] ?? $flags[$city->id] ?? '1') === '1';
+            if ((bool) $city->force_delivery_date_enabled === $enabled) {
+                continue;
+            }
+
+            $city->force_delivery_date_enabled = $enabled;
+            $city->save();
+        }
+
+        \Illuminate\Support\Facades\Log::warning('Force Delivery Date city exceptions updated', [
+            'disabled_city_ids' => City::query()->where('force_delivery_date_enabled', false)->pluck('id')->all(),
+            'user' => auth()->user()->email ?? 'Unknown',
+            'timestamp' => now()->toDateTimeString(),
+        ]);
+
+        return back()->with('success', 'Excepciones de Forzar Fecha de Entrega por ciudad actualizadas.');
+    }
+
+    /**
      * Show Ventas settings (seller dashboard category picker)
      */
     public function ventas()
@@ -674,6 +719,60 @@ class SettingController extends Controller
         Cache::forget('setting_seller_dashboard_categories');
 
         return back()->with('success', 'Categorías del dashboard de ventas actualizadas exitosamente.');
+    }
+
+    /**
+     * Heuristic weights and overorder target for the seller suggested order.
+     */
+    public function pedidoSugerido()
+    {
+        $config = app(\App\Services\SuggestedOrderService::class)->config();
+
+        return view('settings.pedido-sugerido', compact('config'));
+    }
+
+    public function updatePedidoSugerido(Request $request)
+    {
+        $validated = $request->validate([
+            'enabled' => 'nullable|boolean',
+            'weight_history' => 'required|integer|min:0|max:100',
+            'weight_together' => 'required|integer|min:0|max:100',
+            'weight_bestseller' => 'required|integer|min:0|max:100',
+            'overorder_percent' => 'required|numeric|min:0|max:200',
+            'history_limit' => 'required|integer|min:1|max:50',
+            'max_lines' => 'required|integer|min:1|max:40',
+        ]);
+
+        $history = (int) $validated['weight_history'];
+        $together = (int) $validated['weight_together'];
+        $bestseller = (int) $validated['weight_bestseller'];
+        if ($history + $together + $bestseller < 1) {
+            return back()
+                ->withErrors(['weight_history' => 'Asigna prioridad a por lo menos una heurística.'])
+                ->withInput();
+        }
+
+        $enabled = $request->boolean('enabled') ? '1' : '0';
+        $values = [
+            'suggested_order_enabled' => [$enabled, 'Pedido sugerido activo'],
+            'suggested_order_weight_history' => [(string) $history, 'Pedido sugerido: prioridad pedidos anteriores'],
+            'suggested_order_weight_together' => [(string) $together, 'Pedido sugerido: prioridad comprados juntos'],
+            'suggested_order_weight_bestseller' => [(string) $bestseller, 'Pedido sugerido: prioridad más vendidos'],
+            'suggested_order_overorder_percent' => [(string) $validated['overorder_percent'], 'Pedido sugerido: sobrepedido (%)'],
+            'suggested_order_history_limit' => [(string) $validated['history_limit'], 'Pedido sugerido: pedidos de historial'],
+            'suggested_order_max_lines' => [(string) $validated['max_lines'], 'Pedido sugerido: máximo de productos'],
+        ];
+
+        foreach ($values as $key => [$value, $name]) {
+            Setting::updateOrCreate(
+                ['key' => $key],
+                ['name' => $name, 'value' => $value, 'show' => false]
+            );
+        }
+
+        \App\Services\SuggestedOrderService::forgetConfigCache();
+
+        return back()->with('success', 'Configuración de pedido sugerido actualizada.');
     }
 
     /**

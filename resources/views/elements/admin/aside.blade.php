@@ -65,6 +65,16 @@
                         'admin.retentions.index'=>'Retenciones',
                         ]" />
 
+                    <x-dropdown
+                        title='Inventario'
+                        icon='heroicon-o-cube'
+                        :menu="[
+                            'admin.inventory.index'=>'Control',
+                            'admin.inventory.intelligence'=>'Inteligencia',
+                            'admin.inventory.agent'=>'Agente',
+                            'settings.inventory-logs'=>'Logs de sincronización',
+                        ]" />
+
                     <x-dropdown title='Contenido'
                         icon='heroicon-o-document-text'
                         :menu="[
@@ -84,10 +94,12 @@
                             'settings.fv-integration'=>'Integración FV',
                             'package-types.index'=>'Tamaños de Empaque',
                             'settings.ventas'=>'Ventas',
+                            'settings.pedido-sugerido'=>'Pedido sugerido',
                             'holidays.index'=>'Festivos y Sabados',
                             'delivery-calendars.index'=>'Calendario de Entrega',
                             'route-cycles.index'=>'Ciclos de Rutas',
                             'zone-routes.index'=>'Rutas por Zona',
+                            'department-placeholder-zones.index'=>'Zonas placeholder',
                             'banners.index'=>'Banners',
                             'featured-products.index'=>'Productos Destacados',
                             'featured-categories.index'=>'Categorías Destacadas',
@@ -126,7 +138,7 @@
                         </li>
                         <li>
                             <a href="{{ route('supernumerarios.index') }}">
-                                @svg('heroicon-o-clipboard-document-check', 'w-6 h-6 text-gray-500')
+                                @svg('heroicon-o-star', 'w-6 h-6 text-gray-500')
                                 <span class="ml-3" sidebar-toggle-item>Supernumerarios</span>
                             </a>
                         </li>

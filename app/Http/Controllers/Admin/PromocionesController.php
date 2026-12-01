@@ -47,9 +47,14 @@ class PromocionesController extends Controller
 
     /**
      * Apply a direct discount to the selected product references (SKUs).
+     * Ids may arrive as a JSON string, a comma list, or an array.
      */
     public function storeDescuentoDirecto(Request $request)
     {
+        $request->merge([
+            'product_ids' => $this->idList($request->input('product_ids')),
+        ]);
+
         $validate = $request->validate([
             'discount_type' => 'required|in:percentage,fixed_amount',
             'discount' => 'required|numeric|min:0',
@@ -72,7 +77,9 @@ class PromocionesController extends Controller
 
         $count = count($validate['product_ids']);
 
-        return back()->with('success', "Descuento aplicado a {$count} ".($count === 1 ? 'referencia' : 'referencias').'.');
+        return redirect()
+            ->route('promociones.descuento-directo')
+            ->with('success', "Descuento aplicado a {$count} ".($count === 1 ? 'referencia' : 'referencias').'.');
     }
 
     /**
@@ -221,7 +228,7 @@ class PromocionesController extends Controller
                     ->select('id', 'name', 'sku')
                     ->orderBy('name')
                     ->limit(50)
-                    ->get()
+                    ->get(['id', 'name', 'sku'])
                     ->map(function ($product) {
                         $sku = $product->sku ?: 'Sin referencia';
                         $name = $product->name ?: $sku;
@@ -282,6 +289,33 @@ class PromocionesController extends Controller
                 $elements = collect();
         }
 
-        return response()->json($elements);
+        return response()->json($elements->values());
+    }
+
+    /**
+     * Accept a JSON string, a comma list, or an array of ids from the discount forms.
+     *
+     * @return array<int, int>
+     */
+    private function idList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed === '') {
+                return [];
+            }
+            $decoded = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $value = $decoded;
+            } else {
+                $value = preg_split('/\s*,\s*/', $trimmed) ?: [];
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', $value))));
     }
 }
