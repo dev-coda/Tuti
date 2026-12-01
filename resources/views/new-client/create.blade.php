@@ -535,7 +535,7 @@ document.addEventListener('DOMContentLoaded', function() {
     function updateDocumentsHelp() {
         const config = getDocConfigByTipoDocumento();
         documentsHelpText.textContent = config.help;
-        documentsLimitText.textContent = `Formatos permitidos: PDF, JPG, JPEG, PNG. Máximo ${config.maxFiles} archivo(s), 5 MB por archivo.`;
+        documentsLimitText.textContent = `Formatos permitidos: PDF, JPG, JPEG, PNG. Máximo ${config.maxFiles} archivo(s). Imágenes hasta 3 MB. PDF hasta 5 MB.`;
     }
 
     if (documentsInput) {
@@ -558,8 +558,10 @@ document.addEventListener('DOMContentLoaded', function() {
                     documentsPreview.innerHTML = '';
                     return;
                 }
-                if (file.size > 5 * 1024 * 1024) {
-                    alert('El archivo ' + file.name + ' excede los 5 MB permitidos.');
+                const isImage = file.type === 'image/jpeg' || file.type === 'image/jpg' || file.type === 'image/png' || /\.(jpe?g|png)$/i.test(file.name);
+                const limit = isImage ? 3 * 1024 * 1024 : 5 * 1024 * 1024;
+                if (file.size > limit) {
+                    alert('El archivo ' + file.name + ' excede los ' + (isImage ? '3 MB' : '5 MB') + ' permitidos.');
                     this.value = '';
                     documentsPreview.innerHTML = '';
                     return;

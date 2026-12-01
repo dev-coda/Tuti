@@ -195,6 +195,20 @@ it('rejects more than 6 documents for juridica', function () {
         ->assertSessionHasErrors('documents');
 });
 
+it('accepts an image of 3 MB and rejects a larger one', function () {
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'documents' => [UploadedFile::fake()->image('cedula.jpg')->size(3 * 1024)],
+        ]))
+        ->assertSessionDoesntHaveErrors('documents.0');
+
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'documents' => [UploadedFile::fake()->image('cedula.jpg')->size(3 * 1024 + 1)],
+        ]))
+        ->assertSessionHasErrors('documents.0');
+});
+
 it('rejects unsupported document files', function () {
     actingAs($this->seller)
         ->post(route('new-client.store'), [

@@ -339,10 +339,25 @@ class NewClientController extends Controller
             // The signature is captured separately and is NOT a valid attachment:
             // at least one real document (cédula, RUT, etc.) must be uploaded.
             'documents' => ['required', 'array', 'min:1'],
-            'documents.*' => ['file', 'mimes:pdf,jpg,jpeg,png', 'max:5120'],
+            'documents.*' => [
+                'file',
+                'mimes:pdf,jpg,jpeg,png',
+                'max:5120',
+                function (string $attribute, mixed $value, \Closure $fail) {
+                    if (! $value instanceof UploadedFile) {
+                        return;
+                    }
+
+                    $extension = strtolower($value->getClientOriginalExtension());
+                    if (in_array($extension, ['jpg', 'jpeg', 'png'], true) && $value->getSize() > 3 * 1024 * 1024) {
+                        $fail('Cada imagen debe pesar máximo 3 MB.');
+                    }
+                },
+            ],
         ], [
             'documents.required' => 'Debes adjuntar al menos un documento. La firma no es válida como documento adjunto.',
             'documents.min' => 'Debes adjuntar al menos un documento. La firma no es válida como documento adjunto.',
+            'documents.*.max' => 'Cada PDF debe pesar máximo 5 MB.',
             'terms_accepted.required' => 'Debes aceptar los términos y condiciones.',
             'terms_accepted.accepted' => 'Debes aceptar los términos y condiciones.',
             'privacy_accepted.required' => 'Debes aceptar la política de privacidad y tratamiento de datos personales.',
