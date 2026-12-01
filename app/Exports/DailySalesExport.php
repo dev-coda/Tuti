@@ -3,13 +3,14 @@
 namespace App\Exports;
 
 use App\Models\Order;
-use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Collection;
+use Maatwebsite\Excel\Concerns\FromCollection;
 use Maatwebsite\Excel\Concerns\FromQuery;
 use Maatwebsite\Excel\Concerns\WithHeadings;
 use Maatwebsite\Excel\Concerns\WithMapping;
 use Maatwebsite\Excel\Concerns\WithMultipleSheets;
 use Maatwebsite\Excel\Concerns\WithTitle;
-use Illuminate\Support\Facades\DB;
 
 class DailySalesExport implements WithMultipleSheets
 {
@@ -41,6 +42,21 @@ class DailySalesExport implements WithMultipleSheets
         
         return $sheets;
     }
+
+    public static function filteredOrders($dateFrom, $dateTo, $seller): Builder
+    {
+        return Order::query()
+            ->when($dateFrom, function ($query) use ($dateFrom) {
+                $query->whereDate('created_at', '>=', $dateFrom);
+            })
+            ->when($dateTo, function ($query) use ($dateTo) {
+                $query->whereDate('created_at', '<=', $dateTo);
+            })
+            ->when($seller, function ($query) use ($seller) {
+                $query->where('seller_id', $seller);
+            })
+            ->where('status_id', Order::STATUS_PROCESSED);
+    }
 }
 
 /**
@@ -68,18 +84,8 @@ class DailySalesDataSheet implements FromQuery, WithMapping, WithHeadings, WithT
 
     public function query()
     {
-        return Order::query()
-            ->with(['user', 'seller', 'zone'])
-            ->when($this->dateFrom, function ($query) {
-                $query->whereDate('created_at', '>=', $this->dateFrom);
-            })
-            ->when($this->dateTo, function ($query) {
-                $query->whereDate('created_at', '<=', $this->dateTo);
-            })
-            ->when($this->seller, function ($query) {
-                $query->where('seller_id', $this->seller);
-            })
-            ->where('status_id', Order::STATUS_PROCESSED)
+        return DailySalesExport::filteredOrders($this->dateFrom, $this->dateTo, $this->seller)
+            ->with(['user', 'seller', 'zone', 'products.product.tax'])
             ->orderBy('created_at', 'desc');
     }
 
@@ -100,7 +106,7 @@ class DailySalesDataSheet implements FromQuery, WithMapping, WithHeadings, WithT
             $cliente,
             $vendedor,
             $estado,
-            '$ ' . number_format($order->total, 2, ',', '.'),
+            '$ ' . number_format($order->totalWithTax(), 2, ',', '.'),
             $zona,
             $ruta,
         ];
@@ -115,7 +121,7 @@ class DailySalesDataSheet implements FromQuery, WithMapping, WithHeadings, WithT
             'CLIENTE',
             'VENDEDOR',
             'ESTADO',
-            'VALOR',
+            'VALOR CON IVA',
             'ZONA',
             'RUTA',
         ];
@@ -144,7 +150,7 @@ class DailySalesDataSheet implements FromQuery, WithMapping, WithHeadings, WithT
 /**
  * Summary by region sheet
  */
-class DailySalesRegionSummarySheet implements FromQuery, WithMapping, WithHeadings, WithTitle
+class DailySalesRegionSummarySheet implements FromCollection, WithHeadings, WithTitle
 {
     protected $dateFrom;
     protected $dateTo;
@@ -164,40 +170,44 @@ class DailySalesRegionSummarySheet implements FromQuery, WithMapping, WithHeadin
         return 'Resumen por Región';
     }
 
-    public function query()
+    public function collection(): Collection
     {
-        return Order::query()
-            ->select(
-                DB::raw('SUBSTRING(zones.zone, 1, 1) as region_code'),
-                DB::raw('COUNT(*) as total_orders'),
-                DB::raw('SUM(orders.total) as total_sales'),
-                DB::raw('AVG(orders.total) as avg_ticket')
-            )
-            ->leftJoin('zones', 'orders.zone_id', '=', 'zones.id')
-            ->when($this->dateFrom, function ($query) {
-                $query->whereDate('orders.created_at', '>=', $this->dateFrom);
-            })
-            ->when($this->dateTo, function ($query) {
-                $query->whereDate('orders.created_at', '<=', $this->dateTo);
-            })
-            ->when($this->seller, function ($query) {
-                $query->where('orders.seller_id', $this->seller);
-            })
-            ->where('orders.status_id', Order::STATUS_PROCESSED)
-            ->groupBy('region_code')
-            ->orderByDesc('total_sales');
-    }
+        $rows = [];
 
-    public function map($summary): array
-    {
-        $region = $this->mapRegionCode($summary->region_code);
-        
-        return [
-            $region,
-            $summary->total_orders,
-            '$ ' . number_format($summary->total_sales, 2, ',', '.'),
-            '$ ' . number_format($summary->avg_ticket, 2, ',', '.'),
-        ];
+        DailySalesExport::filteredOrders($this->dateFrom, $this->dateTo, $this->seller)
+            ->with(['zone', 'products.product.tax'])
+            ->orderBy('id')
+            ->chunkById(200, function ($orders) use (&$rows) {
+                foreach ($orders as $order) {
+                    $zone = (string) ($order->zone->zone ?? '');
+                    $code = $zone !== '' ? substr($zone, 0, 1) : '';
+                    if (! isset($rows[$code])) {
+                        $rows[$code] = ['orders' => 0, 'sales' => 0.0];
+                    }
+                    $rows[$code]['orders']++;
+                    $rows[$code]['sales'] += $order->totalWithTax();
+                }
+            });
+
+        return collect($rows)
+            ->map(function (array $row, $code) {
+                $sales = round($row['sales'], 2);
+
+                return [
+                    'region' => $this->mapRegionCode($code),
+                    'orders' => $row['orders'],
+                    'sales' => $sales,
+                    'ticket' => $row['orders'] > 0 ? $sales / $row['orders'] : 0,
+                ];
+            })
+            ->sortByDesc('sales')
+            ->map(fn (array $row) => [
+                $row['region'],
+                $row['orders'],
+                '$ ' . number_format($row['sales'], 2, ',', '.'),
+                '$ ' . number_format($row['ticket'], 2, ',', '.'),
+            ])
+            ->values();
     }
 
     public function headings(): array
@@ -205,8 +215,8 @@ class DailySalesRegionSummarySheet implements FromQuery, WithMapping, WithHeadin
         return [
             'REGIÓN',
             'TOTAL PEDIDOS',
-            'VENTAS TOTALES',
-            'TICKET PROMEDIO',
+            'VENTAS TOTALES CON IVA',
+            'TICKET PROMEDIO CON IVA',
         ];
     }
 
@@ -228,7 +238,7 @@ class DailySalesRegionSummarySheet implements FromQuery, WithMapping, WithHeadin
 /**
  * Summary by seller sheet
  */
-class DailySalesSellerSummarySheet implements FromQuery, WithMapping, WithHeadings, WithTitle
+class DailySalesSellerSummarySheet implements FromCollection, WithHeadings, WithTitle
 {
     protected $dateFrom;
     protected $dateTo;
@@ -248,39 +258,44 @@ class DailySalesSellerSummarySheet implements FromQuery, WithMapping, WithHeadin
         return 'Resumen por Vendedor';
     }
 
-    public function query()
+    public function collection(): Collection
     {
-        return Order::query()
-            ->select(
-                'users.name as seller_name',
-                DB::raw('COUNT(*) as total_orders'),
-                DB::raw('SUM(orders.total) as total_sales'),
-                DB::raw('AVG(orders.total) as avg_ticket')
-            )
-            ->leftJoin('users', 'orders.seller_id', '=', 'users.id')
-            ->when($this->dateFrom, function ($query) {
-                $query->whereDate('orders.created_at', '>=', $this->dateFrom);
-            })
-            ->when($this->dateTo, function ($query) {
-                $query->whereDate('orders.created_at', '<=', $this->dateTo);
-            })
-            ->when($this->seller, function ($query) {
-                $query->where('orders.seller_id', $this->seller);
-            })
-            ->where('orders.status_id', Order::STATUS_PROCESSED)
-            ->whereNotNull('orders.seller_id')
-            ->groupBy('users.name')
-            ->orderByDesc('total_sales');
-    }
+        $rows = [];
 
-    public function map($summary): array
-    {
-        return [
-            $summary->seller_name ?? 'Sin vendedor',
-            $summary->total_orders,
-            '$ ' . number_format($summary->total_sales, 2, ',', '.'),
-            '$ ' . number_format($summary->avg_ticket, 2, ',', '.'),
-        ];
+        DailySalesExport::filteredOrders($this->dateFrom, $this->dateTo, $this->seller)
+            ->with(['seller', 'products.product.tax'])
+            ->whereNotNull('seller_id')
+            ->orderBy('id')
+            ->chunkById(200, function ($orders) use (&$rows) {
+                foreach ($orders as $order) {
+                    $name = $order->seller->name ?? 'Sin vendedor';
+                    if (! isset($rows[$name])) {
+                        $rows[$name] = ['orders' => 0, 'sales' => 0.0];
+                    }
+                    $rows[$name]['orders']++;
+                    $rows[$name]['sales'] += $order->totalWithTax();
+                }
+            });
+
+        return collect($rows)
+            ->map(function (array $row, string $name) {
+                $sales = round($row['sales'], 2);
+
+                return [
+                    'name' => $name,
+                    'orders' => $row['orders'],
+                    'sales' => $sales,
+                    'ticket' => $row['orders'] > 0 ? $sales / $row['orders'] : 0,
+                ];
+            })
+            ->sortByDesc('sales')
+            ->map(fn (array $row) => [
+                $row['name'],
+                $row['orders'],
+                '$ ' . number_format($row['sales'], 2, ',', '.'),
+                '$ ' . number_format($row['ticket'], 2, ',', '.'),
+            ])
+            ->values();
     }
 
     public function headings(): array
@@ -288,8 +303,8 @@ class DailySalesSellerSummarySheet implements FromQuery, WithMapping, WithHeadin
         return [
             'VENDEDOR',
             'TOTAL PEDIDOS',
-            'VENTAS TOTALES',
-            'TICKET PROMEDIO',
+            'VENTAS TOTALES CON IVA',
+            'TICKET PROMEDIO CON IVA',
         ];
     }
 }

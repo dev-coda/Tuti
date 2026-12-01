@@ -46,6 +46,10 @@ class PromocionController extends Controller
      */
     public function store(Request $request)
     {
+        $request->merge([
+            'level_ids' => $this->idList($request->input('level_ids')),
+        ]);
+
         $validate = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -64,6 +68,10 @@ class PromocionController extends Controller
         // Validate discount based on type
         if ($validate['discount_type'] === 'percentage' && $validate['discount_value'] > 100) {
             return back()->withErrors(['discount_value' => 'El descuento porcentual no puede ser mayor a 100%']);
+        }
+
+        if ($validate['level'] !== 'zones' && empty($validate['level_ids'])) {
+            return back()->withErrors(['level_ids' => 'Selecciona al menos una referencia.'])->withInput();
         }
 
         $promocion = Promocion::create($validate);
@@ -98,6 +106,10 @@ class PromocionController extends Controller
      */
     public function update(Request $request, Promocion $promocion)
     {
+        $request->merge([
+            'level_ids' => $this->idList($request->input('level_ids')),
+        ]);
+
         $validate = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -118,6 +130,10 @@ class PromocionController extends Controller
             return back()->withErrors(['discount_value' => 'El descuento porcentual no puede ser mayor a 100%']);
         }
 
+        if ($validate['level'] !== 'zones' && empty($validate['level_ids'])) {
+            return back()->withErrors(['level_ids' => 'Selecciona al menos una referencia.'])->withInput();
+        }
+
         $promocion->update($validate);
 
         return redirect()->route('promociones.promociones')->with('success', 'Promoción actualizada exitosamente');
@@ -130,5 +146,30 @@ class PromocionController extends Controller
     {
         $promocion->delete();
         return redirect()->route('promociones.promociones')->with('success', 'Promoción eliminada exitosamente');
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function idList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed === '') {
+                return [];
+            }
+            $decoded = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $value = $decoded;
+            } else {
+                $value = preg_split('/\s*,\s*/', $trimmed) ?: [];
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', $value))));
     }
 }

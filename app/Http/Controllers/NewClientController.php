@@ -236,6 +236,34 @@ class NewClientController extends Controller
         };
     }
 
+    /**
+     * Cédula, cédula de extranjería and PPT are always persona natural.
+     * NIT is persona jurídica unless the seller explicitly chose persona natural.
+     *
+     * The verification digit is removed for every document type. A cédula pasted
+     * from the RUT ("1234567890-1") would otherwise be sent with a hyphen, and
+     * Activity creates that account as persona jurídica.
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function normalizeNewClientIdentity(array $validated): array
+    {
+        $tipo = (int) ($validated['TipoDocumento'] ?? 0);
+        $persona = $validated['TipoPersona'] ?? null;
+
+        if (in_array($tipo, [1, 2, 4], true)) {
+            $persona = 'natural';
+        } elseif ($persona !== 'natural') {
+            $persona = 'juridica';
+        }
+
+        $validated['TipoPersona'] = $persona;
+        $validated['Documento'] = preg_replace('/-.*$/', '', (string) ($validated['Documento'] ?? '')) ?? '';
+
+        return $validated;
+    }
+
     public function store(Request $request, NewClientService $service)
     {
         $isSellerFlow = $this->isSellerFlow();
@@ -266,9 +294,10 @@ class NewClientController extends Controller
         $validated = $request->validate([
             'Documento' => ['required', 'string', 'max:20', 'regex:/^[0-9\-]+$/'],
             'TipoDocumento' => ['required', 'integer', Rule::in(array_keys(self::TIPO_DOCUMENTO_OPTIONS))],
-            'PrimerNombre' => ['nullable', 'string', 'max:50', 'required_if:TipoDocumento,1,2,4'],
+            'TipoPersona' => ['nullable', 'string', Rule::in(['natural', 'juridica'])],
+            'PrimerNombre' => ['nullable', 'string', 'max:50', 'required_if:TipoDocumento,1,2,4', 'required_if:TipoPersona,natural'],
             'SegundoNombre' => ['nullable', 'string', 'max:50'],
-            'PrimerApellido' => ['nullable', 'string', 'max:50', 'required_if:TipoDocumento,1,2,4'],
+            'PrimerApellido' => ['nullable', 'string', 'max:50', 'required_if:TipoDocumento,1,2,4', 'required_if:TipoPersona,natural'],
             'SegundoApellido' => ['nullable', 'string', 'max:50'],
             'RazonSocial' => ['required', 'string', 'max:100'],
             'NombreNegocio' => ['required', 'string', 'max:100'],
@@ -333,9 +362,11 @@ class NewClientController extends Controller
             }
         }
 
-        // NITs are registered without the verification digit (e.g. "900123456-7" -> "900123456").
-        if ((int) $validated['TipoDocumento'] === 3) {
-            $validated['Documento'] = preg_replace('/-.*$/', '', $validated['Documento']);
+        $validated = $this->normalizeNewClientIdentity($validated);
+        if ($validated['Documento'] === '') {
+            return back()->withInput()->withErrors([
+                'Documento' => 'Ingresa el número de documento sin el dígito de verificación.',
+            ]);
         }
 
         // Self-service must never take over an existing real account.
@@ -378,7 +409,7 @@ class NewClientController extends Controller
             ]);
         }
 
-        $maxDocuments = ((int) $validated['TipoDocumento']) === 3 ? 6 : 2;
+        $maxDocuments = ($validated['TipoPersona'] ?? '') === 'juridica' ? 6 : 2;
         $documentsCount = count($request->file('documents') ?? []);
         if ($documentsCount > $maxDocuments) {
             return back()->withInput()->withErrors([
@@ -413,7 +444,8 @@ class NewClientController extends Controller
 
         $clientId = $result['id'];
 
-        // Step 2: Upload signature PDF + all registration attachments (images and PDFs).
+        // Step 2: Activity gets the signature and at most 3 photos. Every file,
+        // including PDFs and photos past that limit, is already stored on the contact.
         $attachments = array_values(array_filter(
             $request->file('documents') ?? [],
             fn ($file) => in_array(strtolower($file->getClientOriginalExtension()), ['jpg', 'jpeg', 'png', 'pdf'], true)
@@ -466,7 +498,11 @@ class NewClientController extends Controller
             ? "Sucursal registrada exitosamente. Código: {$result['codigo_cliente']}. Documento del cliente: {$localClient->document}"
             : "Cliente registrado exitosamente. Código: {$result['codigo_cliente']}. Documento para pedidos: {$localClient->document}";
 
-        return $this->redirectAfterSellerRegistration($request, $successMessage);
+        return $this->redirectAfterSellerRegistration(
+            $request,
+            $successMessage,
+            warning: $mediaResult['warning'] ?? null
+        );
     }
 
     /**
@@ -527,15 +563,18 @@ class NewClientController extends Controller
      * After seller registration, optionally return to Mi Cuenta → Mi Ruta
      * when the form was opened from that surface.
      */
-    private function redirectAfterSellerRegistration(Request $request, string $message, string $flashKey = 'success')
+    private function redirectAfterSellerRegistration(Request $request, string $message, string $flashKey = 'success', ?string $warning = null)
     {
-        if ($request->input('return') === 'mi-ruta') {
-            return redirect()
-                ->route('clients.orders.index', ['tab' => 'mi-ruta'])
-                ->with($flashKey, $message);
+        $redirect = $request->input('return') === 'mi-ruta'
+            ? redirect()->route('clients.orders.index', ['tab' => 'mi-ruta'])
+            : redirect()->route('new-client.create');
+
+        $redirect->with($flashKey, $message);
+        if ($warning) {
+            $redirect->with('warning', $warning);
         }
 
-        return redirect()->route('new-client.create')->with($flashKey, $message);
+        return $redirect;
     }
 
     /**
@@ -585,7 +624,7 @@ class NewClientController extends Controller
         }
 
         $phone = $validated['Movil'] ?: ($validated['Whatsapp'] ?: ($validated['Telefono'] ?? null));
-        $personType = ((int) $validated['TipoDocumento']) === 3 ? 'juridica' : 'natural';
+        $personType = $validated['TipoPersona'] ?? 'natural';
         $cityId = City::findIdByNameAndState(
             $validated['Ciudad'] ?? null,
             $validated['Departamento'] ?? null
@@ -666,7 +705,7 @@ class NewClientController extends Controller
         }
 
         $phone = $validated['Movil'] ?: ($validated['Whatsapp'] ?: ($validated['Telefono'] ?? null));
-        $personType = ((int) ($validated['TipoDocumento'] ?? 0)) === 3 ? 'juridica' : 'natural';
+        $personType = $validated['TipoPersona'] ?? 'natural';
         $email = trim((string) ($validated['Correo'] ?? ''));
         if ($email === '') {
             $email = 'seller_registro_'.$nit.'@tuti.local';
@@ -689,7 +728,14 @@ class NewClientController extends Controller
                     is_array($existing->documents) ? $existing->documents : [],
                     $documentPaths
                 )));
-                $updates = ['documents' => $merged];
+                $updates = [
+                    'documents' => $merged,
+                    'person_type' => $personType,
+                    'new_client_payload' => collect($validated)->except(['signature', 'documents'])->toArray(),
+                ];
+                if ($personType === 'natural' && $fullName !== '') {
+                    $updates['name'] = $fullName;
+                }
                 if ($externalClientId) {
                     $updates['external_client_id'] = $externalClientId;
                     $updates['external_submitted_at'] = now();

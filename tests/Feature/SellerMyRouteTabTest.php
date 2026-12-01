@@ -146,6 +146,56 @@ it('filters mi ruta clients by name or document', function () {
         ->assertDontSee('Pedro Gomez');
 });
 
+it('filters mi ruta clients by the selected visit day', function () {
+    Role::firstOrCreate(['name' => 'seller', 'guard_name' => 'web']);
+
+    $seller = User::factory()->create(['zone' => '301']);
+    $seller->assignRole('seller');
+
+    $dayKeys = [1 => 'LUNES', 2 => 'MARTES', 3 => 'MIERCOLES', 4 => 'JUEVES', 5 => 'VIERNES'];
+    $todayDow = Carbon::now('America/Bogota')->dayOfWeek;
+    $otherDays = array_values(array_filter(array_keys($dayKeys), fn (int $dow) => $dow !== $todayDow));
+    $selectedDow = $otherDays[0];
+    $listedDow = $otherDays[1];
+    $emptyDow = $otherDays[2];
+
+    $selectedClient = User::factory()->create(['name' => 'Cliente Dia Elegido', 'document' => '111222333']);
+    Zone::create([
+        'user_id' => $selectedClient->id,
+        'zone' => '301',
+        'route' => 'R100',
+        'day' => $dayKeys[$selectedDow],
+        'address' => 'Calle Elegida',
+        'code' => 'RUT-ELEGIDO',
+    ]);
+
+    $listedClient = User::factory()->create(['name' => 'Cliente Otro Dia', 'document' => '444555666']);
+    Zone::create([
+        'user_id' => $listedClient->id,
+        'zone' => '301',
+        'route' => 'R100',
+        'day' => (string) $listedDow,
+        'address' => 'Calle Otra',
+        'code' => 'RUT-OTRO',
+    ]);
+
+    $selectedLabel = ucfirst(strtolower($dayKeys[$selectedDow]));
+    $emptyLabel = mb_strtolower(ucfirst(strtolower($dayKeys[$emptyDow])), 'UTF-8');
+
+    actingAs($seller)->get('/ordenes?tab=mi-ruta&ruta=R100&dia='.$dayKeys[$selectedDow])
+        ->assertOk()
+        ->assertSee('name="dia"', false)
+        ->assertSee('Cliente Dia Elegido')
+        ->assertDontSee('Cliente Otro Dia')
+        ->assertSee('Clientes de la ruta R100 · '.$selectedLabel);
+
+    actingAs($seller)->get('/ordenes?tab=mi-ruta&ruta=R100&dia='.strtolower($dayKeys[$emptyDow]))
+        ->assertOk()
+        ->assertSee('No hay clientes en la ruta R100 con visita programada para el '.$emptyLabel)
+        ->assertDontSee('Cliente Dia Elegido')
+        ->assertDontSee('Cliente Otro Dia');
+});
+
 it('lists the routes available for the seller zone', function () {
     Role::firstOrCreate(['name' => 'seller', 'guard_name' => 'web']);
 

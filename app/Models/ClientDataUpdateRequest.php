@@ -29,11 +29,22 @@ class ClientDataUpdateRequest extends Model
         'seller_notes',
         'previous_data',
         'read_at',
+        'downloaded_at',
+        'dynamics_status',
+        'dynamics_loaded_at',
+        'dynamics_message',
+        'dynamics_loaded_by',
     ];
+
+    public const DYNAMICS_LOADED = 'loaded';
+
+    public const DYNAMICS_FAILED = 'failed';
 
     protected $casts = [
         'previous_data' => 'array',
         'read_at' => 'datetime',
+        'downloaded_at' => 'datetime',
+        'dynamics_loaded_at' => 'datetime',
     ];
 
     public function client(): BelongsTo
@@ -49,6 +60,43 @@ class ClientDataUpdateRequest extends Model
     public function seller(): BelongsTo
     {
         return $this->belongsTo(User::class, 'submitted_by');
+    }
+
+    public function loadedBy(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'dynamics_loaded_by');
+    }
+
+    public function statusKey(): string
+    {
+        if ($this->dynamics_status === self::DYNAMICS_LOADED) {
+            return 'loaded';
+        }
+
+        if ($this->dynamics_status === self::DYNAMICS_FAILED) {
+            return 'failed';
+        }
+
+        if ($this->downloaded_at) {
+            return 'downloaded';
+        }
+
+        if ($this->read_at) {
+            return 'read';
+        }
+
+        return 'new';
+    }
+
+    public function statusLabel(): string
+    {
+        return match ($this->statusKey()) {
+            'loaded' => 'Cargado a Dynamics',
+            'failed' => 'Error Dynamics',
+            'downloaded' => 'Descargado',
+            'read' => 'Leído',
+            default => 'Nuevo',
+        };
     }
 
     public const FIELD_LABELS = [

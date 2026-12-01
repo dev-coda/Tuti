@@ -342,15 +342,29 @@ class Order extends Model
 
         $sum = 0.0;
         foreach ($this->products as $line) {
-            $exclusive = $this->lineExclusiveNet($line);
-            if ($exclusive === null) {
+            $withTax = $this->lineTotalWithTax($line);
+            if ($withTax === null) {
                 return null;
             }
-            $taxPct = (float) (optional($line->product?->tax)->tax ?? 0);
-            $sum += amount_with_tax($exclusive, $taxPct);
+            $sum += $withTax;
         }
 
         return round($sum, 2);
+    }
+
+    /**
+     * Tax-inclusive merchandise for one line (lista / SOAP basis + IVA).
+     */
+    public function lineTotalWithTax(OrderProduct $line): ?float
+    {
+        $exclusive = $this->lineExclusiveNet($line);
+        if ($exclusive === null) {
+            return null;
+        }
+
+        $taxPct = (float) (optional($line->product?->tax)->tax ?? 0);
+
+        return amount_with_tax($exclusive, $taxPct);
     }
 
     /**

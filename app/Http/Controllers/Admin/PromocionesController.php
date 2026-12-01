@@ -45,6 +45,45 @@ class PromocionesController extends Controller
     }
 
     /**
+     * Apply a direct discount to specific product references (SKUs).
+     */
+    public function storeDescuentoDirecto(Request $request)
+    {
+        $productIds = $this->idList($request->input('product_ids'));
+
+        $validate = $request->validate([
+            'discount' => 'required|integer|min:0',
+            'discount_type' => 'required|in:percentage,fixed_amount',
+            'first_purchase_only' => 'nullable|boolean',
+        ]);
+
+        if ($productIds === []) {
+            return back()->withErrors(['product_ids' => 'Selecciona al menos una referencia.'])->withInput();
+        }
+
+        $missing = \App\Models\Product::query()->whereIn('id', $productIds)->pluck('id');
+        if ($missing->count() !== count($productIds)) {
+            return back()->withErrors(['product_ids' => 'Una de las referencias seleccionadas ya no existe.'])->withInput();
+        }
+
+        if ($validate['discount_type'] === 'percentage' && $validate['discount'] > 100) {
+            return back()->withErrors(['discount' => 'El descuento porcentual no puede ser mayor a 100%'])->withInput();
+        }
+
+        \App\Models\Product::query()->whereIn('id', $productIds)->update([
+            'discount' => (int) $validate['discount'],
+            'discount_type' => $validate['discount_type'],
+            'first_purchase_only' => $request->boolean('first_purchase_only'),
+        ]);
+
+        $count = count($productIds);
+
+        return redirect()
+            ->route('promociones.descuento-directo')
+            ->with('success', "Descuento directo aplicado a {$count} referencia(s).");
+    }
+
+    /**
      * Show Descuento por Volumen section
      */
     public function descuentoVolumen(Request $request)
@@ -179,16 +218,24 @@ class PromocionesController extends Controller
 
         switch ($type) {
             case 'products':
-                $elements = \App\Models\Product::where('active', true)
-                    ->where('name', 'like', "%{$search}%")
-                    ->select('id', 'name', 'sku')
+                $elements = \App\Models\Product::query()
+                    ->where('active', true)
+                    ->when($search !== '', function ($query) use ($search) {
+                        $query->where(function ($inner) use ($search) {
+                            $inner->where('name', 'like', "%{$search}%")
+                                ->orWhere('sku', 'like', "%{$search}%");
+                        });
+                    })
+                    ->orderBy('name')
                     ->limit(50)
-                    ->get()
+                    ->get(['id', 'name', 'sku'])
                     ->map(function ($product) {
+                        $sku = trim((string) ($product->sku ?? ''));
+
                         return [
                             'id' => $product->id,
-                            'name' => $product->name,
-                            'description' => "SKU: {$product->sku}"
+                            'name' => (string) ($product->name ?: 'Sin nombre'),
+                            'description' => $sku !== '' ? "Referencia: {$sku}" : 'Sin referencia',
                         ];
                     });
                 break;
@@ -241,6 +288,33 @@ class PromocionesController extends Controller
                 $elements = collect();
         }
 
-        return response()->json($elements);
+        return response()->json($elements->values());
+    }
+
+    /**
+     * Accept a JSON string, a comma list, or an array of ids from the discount forms.
+     *
+     * @return array<int, int>
+     */
+    private function idList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed === '') {
+                return [];
+            }
+            $decoded = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $value = $decoded;
+            } else {
+                $value = preg_split('/\s*,\s*/', $trimmed) ?: [];
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', $value))));
     }
 }

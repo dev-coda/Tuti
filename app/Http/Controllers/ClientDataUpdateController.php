@@ -25,6 +25,7 @@ class ClientDataUpdateController extends Controller
             'returnTab' => (string) $request->query('return_tab', 'mi-ruta'),
             'returnRoute' => (string) $request->query('ruta', ''),
             'returnSearch' => (string) $request->query('ruta_q', ''),
+            'returnDay' => (string) $request->query('dia', ''),
         ]));
     }
 
@@ -48,6 +49,7 @@ class ClientDataUpdateController extends Controller
             'tab' => $validated['return_tab'] ?? 'mi-ruta',
             'ruta' => $validated['return_route'] ?? null,
             'ruta_q' => $validated['return_search'] ?? null,
+            'dia' => $validated['return_day'] ?? null,
         ]);
 
         return redirect()
@@ -109,6 +111,7 @@ class ClientDataUpdateController extends Controller
             'returnTab' => 'mi-ruta',
             'returnRoute' => '',
             'returnSearch' => '',
+            'returnDay' => '',
             'isClientSelfService' => false,
         ], $extra);
     }
@@ -136,6 +139,7 @@ class ClientDataUpdateController extends Controller
             'return_tab' => ['nullable', 'string', 'max:50'],
             'return_route' => ['nullable', 'string', 'max:100'],
             'return_search' => ['nullable', 'string', 'max:100'],
+            'return_day' => ['nullable', 'string', 'max:20'],
         ]);
     }
 

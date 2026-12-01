@@ -25,7 +25,7 @@
             <p class="text-sm text-gray-600 mt-0.5">{{ $clientFilter->business_name ?: $clientFilter->name }}</p>
         </div>
         <div class="flex flex-col sm:flex-row gap-2">
-            <a href="{{ route('clients.orders.index', array_filter(['tab' => 'mi-ruta', 'ruta' => request('return_ruta'), 'zona' => request('return_zona'), 'ruta_q' => request('ruta_q')])) }}"
+            <a href="{{ route('clients.orders.index', array_filter(['tab' => 'mi-ruta', 'ruta' => request('return_ruta'), 'zona' => request('return_zona'), 'dia' => request('return_dia'), 'ruta_q' => request('ruta_q')])) }}"
                class="px-3 py-2 border border-gray-300 text-gray-700 text-xs font-medium rounded-lg hover:bg-gray-50 transition-colors text-center">
                 Volver a Mi Ruta
             </a>
@@ -78,6 +78,9 @@
             @endif
             @if(request('return_zona'))
                 <input type="hidden" name="return_zona" value="{{ request('return_zona') }}">
+            @endif
+            @if(request('return_dia'))
+                <input type="hidden" name="return_dia" value="{{ request('return_dia') }}">
             @endif
         @endif
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-4 items-end">

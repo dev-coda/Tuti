@@ -170,8 +170,15 @@ it('includes only changed fields in the update notification email', function () 
     $client = User::factory()->create(['document' => '901234567']);
     $seller = User::factory()->create(['name' => 'Vendedor Uno', 'email' => 'vendedor@example.com']);
 
+    $zone = Zone::create([
+        'user_id' => $client->id,
+        'zone' => '301',
+        'code' => 'CR-88421',
+    ]);
+
     $updateRequest = ClientDataUpdateRequest::create([
         'user_id' => $client->id,
+        'zone_id' => $zone->id,
         'submitted_by' => $seller->id,
         'document' => '901234567',
         'name' => 'Cliente Original',
@@ -203,6 +210,7 @@ it('includes only changed fields in the update notification email', function () 
     $html = view('emails.client-data-update', ['updateRequest' => $updateRequest])->render();
 
     expect($html)->toContain('Datos actualizados')
+        ->toContain('CustRuteroID:</strong> CR-88421')
         ->toContain('nuevo@example.com')
         ->toContain('viejo@example.com')
         ->toContain('3002222222')
@@ -231,7 +239,8 @@ it('reports when an update request has no changes', function () {
 
     $html = view('emails.client-data-update', ['updateRequest' => $updateRequest])->render();
 
-    expect($html)->toContain('no contiene cambios');
+    expect($html)->toContain('no contiene cambios')
+        ->toContain('CustRuteroID:</strong> -');
 });
 
 it('lists client data update requests in admin', function () {

@@ -28,45 +28,59 @@
 
         {{-- ── Seller Mini Dashboard ─────────────────────────── --}}
         @if(!empty($isSeller))
-        <div id="seller-dashboard" class="mb-8">
-            {{-- Date Range Picker --}}
-            <div class="flex flex-col gap-3 mb-4">
-                <span class="text-sm font-medium text-gray-600">Filtrar por fecha</span>
-                <div class="flex flex-col sm:flex-row sm:items-end gap-3 w-full">
-                    <div class="flex-1 min-w-0">
-                        <label for="dash-from" class="block text-xs font-medium text-gray-500 mb-1">Desde</label>
-                        <input type="date" id="dash-from" autocomplete="off"
-                               max="{{ $sellerDashToday }}"
-                               class="w-full min-h-[44px] border-gray-300 rounded-lg text-base sm:text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500 touch-manipulation" />
+        <div id="seller-dashboard" class="mb-6 bg-white border border-gray-200 rounded-xl shadow-sm">
+            <div class="p-3 sm:p-4">
+                <div class="flex flex-col gap-2 sm:flex-row sm:items-end sm:justify-between mb-3">
+                    <div class="min-w-0">
+                        <h2 class="text-sm font-semibold text-gray-900">Ventas</h2>
+                        <p class="text-xs text-gray-500">Precios con IVA</p>
                     </div>
-                    <div class="flex-1 min-w-0">
-                        <label for="dash-to" class="block text-xs font-medium text-gray-500 mb-1">Hasta</label>
-                        <input type="date" id="dash-to" autocomplete="off"
-                               max="{{ $sellerDashToday }}"
-                               class="w-full min-h-[44px] border-gray-300 rounded-lg text-base sm:text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500 touch-manipulation" />
+                    <div class="grid grid-cols-2 gap-2 sm:flex">
+                        <div class="min-w-0">
+                            <label for="dash-from" class="block text-xs font-medium text-gray-500 mb-1">Desde</label>
+                            <input type="date" id="dash-from" autocomplete="off"
+                                   max="{{ $sellerDashToday }}"
+                                   class="w-full sm:w-36 min-h-[44px] border-gray-300 rounded-lg text-sm px-2 py-2 focus:ring-orange-500 focus:border-orange-500 touch-manipulation" />
+                        </div>
+                        <div class="min-w-0">
+                            <label for="dash-to" class="block text-xs font-medium text-gray-500 mb-1">Hasta</label>
+                            <input type="date" id="dash-to" autocomplete="off"
+                                   max="{{ $sellerDashToday }}"
+                                   class="w-full sm:w-36 min-h-[44px] border-gray-300 rounded-lg text-sm px-2 py-2 focus:ring-orange-500 focus:border-orange-500 touch-manipulation" />
+                        </div>
                     </div>
                 </div>
+
+                <div class="grid grid-cols-3 gap-2">
+                    <div class="min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-1.5 py-2 sm:px-3 sm:py-2.5 flex flex-col items-center justify-between text-center">
+                        <p class="text-xs font-medium text-gray-500 uppercase tracking-wide leading-tight">Total pedidos</p>
+                        <p id="kpi-pedidos" class="mt-1 text-base sm:text-xl font-bold text-gray-900 tabular-nums leading-none">—</p>
+                    </div>
+                    <div class="min-w-0 rounded-lg border border-orange-200 bg-orange-50 px-1.5 py-2 sm:px-3 sm:py-2.5 flex flex-col items-center justify-between text-center">
+                        <p class="text-xs font-medium text-orange-700 uppercase tracking-wide leading-tight">Ventas totales</p>
+                        <p id="kpi-ventas" class="mt-1 text-xs sm:text-xl font-bold text-orange-600 tabular-nums tracking-tight leading-none">—</p>
+                    </div>
+                    <div class="min-w-0 rounded-lg border border-gray-200 bg-gray-50 px-1.5 py-2 sm:px-3 sm:py-2.5 flex flex-col items-center justify-between text-center">
+                        <p class="text-xs font-medium text-gray-500 uppercase tracking-wide leading-tight">Ticket promedio</p>
+                        <p id="kpi-ticket" class="mt-1 text-xs sm:text-xl font-bold text-gray-900 tabular-nums tracking-tight leading-none">—</p>
+                    </div>
+                </div>
+
+                <button type="button" id="seller-dash-toggle"
+                        class="mt-2 flex w-full min-h-[44px] items-center justify-center gap-1.5 rounded-lg text-sm font-medium text-gray-600 hover:bg-gray-50 hover:text-gray-900 focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500"
+                        aria-expanded="false" aria-controls="seller-dash-details">
+                    <span id="seller-dash-toggle-label">Detalle por categoría</span>
+                    <svg id="seller-dash-chevron" class="h-4 w-4 shrink-0 transition-transform" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                        <path fill-rule="evenodd" d="M5.23 7.21a.75.75 0 011.06.02L10 11.168l3.71-3.938a.75.75 0 111.08 1.04l-4.25 4.5a.75.75 0 01-1.08 0l-4.25-4.5a.75.75 0 01.02-1.06z" clip-rule="evenodd" />
+                    </svg>
+                </button>
             </div>
 
-            {{-- Row 1: KPI Cards --}}
-            <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-4">
-                <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-5 flex flex-col items-center justify-center text-center">
-                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Total Pedidos</p>
-                    <p id="kpi-pedidos" class="mt-1 text-2xl font-bold text-gray-900">—</p>
+            <div id="seller-dash-details" class="hidden border-t border-gray-100 px-3 py-3 sm:px-4" hidden>
+                <p class="text-xs text-gray-500 mb-2">Cada valor es el precio final con IVA. La suma de las categorías es igual a Ventas totales.</p>
+                <div id="category-cards" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                    {{-- Filled dynamically via JS --}}
                 </div>
-                <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-5 flex flex-col items-center justify-center text-center">
-                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Ventas Totales</p>
-                    <p id="kpi-ventas" class="mt-1 text-2xl font-bold text-orange-600">—</p>
-                </div>
-                <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-5 flex flex-col items-center justify-center text-center">
-                    <p class="text-xs font-medium text-gray-500 uppercase tracking-wide">Ticket Promedio</p>
-                    <p id="kpi-ticket" class="mt-1 text-2xl font-bold text-gray-900">—</p>
-                </div>
-            </div>
-
-            {{-- Row 2: Category Sales Cards --}}
-            <div id="category-cards" class="grid grid-cols-2 sm:grid-cols-3 gap-4">
-                {{-- Filled dynamically via JS --}}
             </div>
         </div>
         @endif
@@ -432,6 +446,19 @@
             const kpiVentas  = document.getElementById('kpi-ventas');
             const kpiTicket  = document.getElementById('kpi-ticket');
             const catCards   = document.getElementById('category-cards');
+            const dashToggle = document.getElementById('seller-dash-toggle');
+            const dashDetails = document.getElementById('seller-dash-details');
+            const dashChevron = document.getElementById('seller-dash-chevron');
+            const dashToggleLabel = document.getElementById('seller-dash-toggle-label');
+
+            dashToggle.addEventListener('click', function () {
+                const open = dashToggle.getAttribute('aria-expanded') === 'true';
+                dashToggle.setAttribute('aria-expanded', open ? 'false' : 'true');
+                dashDetails.classList.toggle('hidden', open);
+                dashDetails.hidden = open;
+                dashChevron.classList.toggle('rotate-180', !open);
+                dashToggleLabel.textContent = open ? 'Detalle por categoría' : 'Ocultar detalle';
+            });
 
             function normalizeDateOrder() {
                 if (!fromInput.value || !toInput.value) return;
@@ -462,22 +489,22 @@
                 list.forEach(function(b) {
                     const qty = b.quantity != null ? Number(b.quantity).toLocaleString('es-CO') : '0';
                     const card = document.createElement('div');
-                    card.className = 'bg-white border border-gray-200 rounded-2xl shadow-sm p-4 flex flex-col items-center justify-center text-center';
+                    card.className = 'min-w-0 bg-gray-50 border border-gray-200 rounded-lg px-2 py-2 flex flex-col items-center justify-center text-center';
                     card.innerHTML =
-                        '<p class="text-xs font-medium text-gray-500 uppercase tracking-wide leading-tight mb-1">' + b.label + '</p>' +
-                        '<p class="text-lg font-bold text-gray-900">' + currency(b.total) + '</p>' +
-                        '<p class="text-xs text-gray-500 mt-0.5">' + qty + ' uds</p>';
+                        '<p class="text-xs font-medium text-gray-500 uppercase tracking-wide leading-tight">' + b.label + '</p>' +
+                        '<p class="text-sm font-bold text-gray-900 tabular-nums mt-0.5">' + currency(b.total) + '</p>' +
+                        '<p class="text-xs text-gray-500">' + qty + ' uds</p>';
                     catCards.appendChild(card);
                 });
 
                 const total = list.reduce(function(sum, b) { return sum + Number(b.total || 0); }, 0);
                 const qty = list.reduce(function(sum, b) { return sum + Number(b.quantity || 0); }, 0);
                 const totalCard = document.createElement('div');
-                totalCard.className = 'col-span-2 sm:col-span-3 bg-orange-50 border border-orange-200 rounded-2xl shadow-sm p-4 flex flex-col items-center justify-center text-center';
+                totalCard.className = 'col-span-2 sm:col-span-4 bg-orange-50 border border-orange-200 rounded-lg px-2 py-2 flex flex-col items-center justify-center text-center';
                 totalCard.innerHTML =
-                    '<p class="text-xs font-medium text-orange-700 uppercase tracking-wide leading-tight mb-1">Total</p>' +
-                    '<p class="text-lg font-bold text-orange-700">' + currency(total) + '</p>' +
-                    '<p class="text-xs text-orange-700 mt-0.5">' + Number(qty).toLocaleString('es-CO') + ' uds</p>';
+                    '<p class="text-xs font-medium text-orange-700 uppercase tracking-wide leading-tight">Total con IVA</p>' +
+                    '<p class="text-sm font-bold text-orange-700 tabular-nums mt-0.5">' + currency(total) + '</p>' +
+                    '<p class="text-xs text-orange-700">' + Number(qty).toLocaleString('es-CO') + ' uds</p>';
                 catCards.appendChild(totalCard);
             }
 

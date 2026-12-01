@@ -648,13 +648,94 @@ it('keeps the contact name for natural person clients', function () {
     $xml = $method->invoke($service, [
         'Documento' => '123456789',
         'TipoDocumento' => 1,
-        'RazonSocial' => 'JUAN PEREZ',
+        'TipoPersona' => 'juridica',
+        'RazonSocial' => 'TIENDA EL SOL SAS',
         'PrimerNombre' => 'JUAN',
         'PrimerApellido' => 'PEREZ',
     ]);
 
-    expect($xml)->toContain('<PrimerNombre>JUAN</PrimerNombre>')
-        ->toContain('<PrimerApellido>PEREZ</PrimerApellido>');
+    expect($xml)->toContain('<TipoDocumento>1</TipoDocumento>')
+        ->toContain('<PrimerNombre>JUAN</PrimerNombre>')
+        ->toContain('<PrimerApellido>PEREZ</PrimerApellido>')
+        ->not->toContain('TIENDA EL SOL SAS');
+});
+
+it('keeps the person name when a NIT is explicitly persona natural', function () {
+    $service = new NewClientService();
+
+    $reflection = new ReflectionClass($service);
+    $method = $reflection->getMethod('buildClientXml');
+    $method->setAccessible(true);
+
+    $xml = $method->invoke($service, [
+        'Documento' => '1234567890',
+        'TipoDocumento' => 3,
+        'TipoPersona' => 'natural',
+        'RazonSocial' => 'TIENDA YAZMIN',
+        'PrimerNombre' => 'YAZMIN',
+        'PrimerApellido' => 'MUNOZ',
+        'NombreNegocio' => 'TIENDA YAZMIN',
+    ]);
+
+    expect($xml)->toContain('<TipoDocumento>3</TipoDocumento>')
+        ->toContain('<PrimerNombre>YAZMIN</PrimerNombre>')
+        ->toContain('<PrimerApellido>MUNOZ</PrimerApellido>')
+        ->not->toContain('<PrimerNombre>TIENDA YAZMIN</PrimerNombre>');
+});
+
+it('registers a cedula with verification digit as persona natural', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    Contact::withoutEvents(function () {
+        Contact::create([
+            'person_type' => 'juridica',
+            'name' => 'TIENDA VIEJA SAS',
+            'nit' => '1234567890',
+            'email' => 'vieja@example.com',
+            'phone' => '3100000000',
+            'status' => 'interesado',
+        ]);
+    });
+
+    $captured = null;
+    $this->mock(NewClientService::class, function ($mock) use (&$captured) {
+        $mock->shouldReceive('registerClient')->once()->andReturnUsing(function (array $data) use (&$captured) {
+            $captured = $data;
+
+            return ['success' => true, 'id' => 15, 'codigo_cliente' => 'C-0015', 'message' => 'ok'];
+        });
+        $mock->shouldReceive('uploadMedia')->once()->andReturn(['success' => true, 'message' => 'ok']);
+    });
+
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '1234567890-1',
+            'TipoDocumento' => 1,
+            'TipoPersona' => 'juridica',
+            'RazonSocial' => 'Tienda Yazmin',
+            'NombreNegocio' => 'Tienda Yazmin',
+            'PrimerNombre' => 'Yazmin',
+            'PrimerApellido' => 'Munoz',
+            'Correo' => 'yazmin.nueva@example.com',
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHas('success');
+
+    expect($captured)->not->toBeNull()
+        ->and($captured['Documento'])->toBe('1234567890')
+        ->and((int) $captured['TipoDocumento'])->toBe(1)
+        ->and($captured['TipoPersona'])->toBe('natural')
+        ->and($captured['PrimerNombre'])->toBe('YAZMIN')
+        ->and($captured['PrimerApellido'])->toBe('MUNOZ');
+
+    $user = User::query()->where('document', '1234567890')->first();
+    expect($user)->not->toBeNull()
+        ->and($user->name)->toBe('YAZMIN MUNOZ');
+
+    $contact = Contact::query()->where('nit', '1234567890')->first();
+    expect($contact)->not->toBeNull()
+        ->and($contact->person_type)->toBe('natural')
+        ->and($contact->name)->toBe('YAZMIN MUNOZ');
 });
 
 it('embeds the habeas data authorization in the signature pdf', function () {
@@ -680,7 +761,7 @@ it('embeds the habeas data authorization in the signature pdf', function () {
         ->assertSessionHas('success');
 });
 
-it('sends pdf and image attachments to activity and persists contact documents', function () {
+it('stores every registration document locally and passes them to media upload', function () {
     \Illuminate\Support\Facades\Storage::fake('public');
 
     $this->mock(NewClientService::class, function ($mock) {

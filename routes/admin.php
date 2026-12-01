@@ -69,6 +69,8 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::get('customer-service-requests', [CustomerServiceRequestController::class, 'index'])->name('admin.customer-service-requests.index');
     Route::get('customer-service-requests/{customerServiceRequest}', [CustomerServiceRequestController::class, 'show'])->name('admin.customer-service-requests.show');
     Route::get('client-data-update-requests', [ClientDataUpdateRequestController::class, 'index'])->name('admin.client-data-update-requests.index');
+    Route::get('client-data-update-requests/export', [ClientDataUpdateRequestController::class, 'export'])->name('admin.client-data-update-requests.export');
+    Route::post('client-data-update-requests/load', [ClientDataUpdateRequestController::class, 'load'])->name('admin.client-data-update-requests.load');
     Route::get('client-data-update-requests/{clientDataUpdateRequest}', [ClientDataUpdateRequestController::class, 'show'])->name('admin.client-data-update-requests.show');
 
     Route::get('/documentacion', [DocumentationController::class, 'index'])->name('admin.documentation.index');
@@ -166,6 +168,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::prefix('promociones')->name('promociones.')->group(function () {
         Route::get('/', [PromocionesController::class, 'index'])->name('index');
         Route::get('/descuento-directo', [PromocionesController::class, 'descuentoDirecto'])->name('descuento-directo');
+        Route::post('/descuento-directo', [PromocionesController::class, 'storeDescuentoDirecto'])->name('descuento-directo.store');
         Route::get('/descuento-volumen', [PromocionesController::class, 'descuentoVolumen'])->name('descuento-volumen');
         Route::get('/bonificaciones', [PromocionesController::class, 'bonificaciones'])->name('bonificaciones');
         Route::get('/cupones', [PromocionesController::class, 'cupones'])->name('cupones');

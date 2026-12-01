@@ -277,6 +277,73 @@ it('maps seller dashboard buckets by TRONEX categories and intended brands witho
     Carbon::setTestNow();
 });
 
+it('reports every seller dashboard amount with IVA and keeps category totals in line', function () {
+    Carbon::setTestNow(Carbon::parse('2026-07-29 15:00:00', 'America/Bogota'));
+
+    $seller = sellerDashStaff('seller');
+    $client = User::factory()->create();
+    $tax = Tax::create(['name' => 'IVA 19 dash', 'tax' => 19]);
+
+    $vendor = sellerDashVendor('Otros Vendor IVA', 'vendor-otros-iva');
+    $gpBrand = sellerDashBrand($vendor, 'GP', 'brand-gp-iva');
+    $product = sellerDashProduct($gpBrand, $tax, 'GP con IVA', 'SKU-GP-IVA');
+
+    $order = Order::create([
+        'user_id' => $client->id,
+        'seller_id' => $seller->id,
+        'status_id' => Order::STATUS_PENDING,
+        'total' => 2700,
+        'discount' => 0,
+    ]);
+
+    OrderProduct::create([
+        'order_id' => $order->id,
+        'product_id' => $product->id,
+        'quantity' => 1,
+        'price' => 1000,
+        'discount' => 0,
+        'percentage' => 10,
+        'package_quantity' => 1,
+        'discount_type' => 'percentage',
+    ]);
+    OrderProduct::create([
+        'order_id' => $order->id,
+        'product_id' => $product->id,
+        'quantity' => 2,
+        'price' => 1000,
+        'discount' => 0,
+        'percentage' => 0,
+        'package_quantity' => 1,
+        'discount_type' => 'fixed_amount',
+        'flat_discount_amount' => 100,
+    ]);
+
+    actingAs($seller);
+
+    $response = getJson(route('api.seller.dashboard', [
+        'from_date' => '2026-07-29',
+        'to_date' => '2026-07-29',
+    ]));
+
+    $response->assertOk();
+
+    // 900 * 1.19 + (1000 - 100) * 2 * 1.19. Stored order total is pre-tax and must not be used.
+    expect((float) $response->json('ventas_totales'))->toBe(3213.0)
+        ->and((float) $response->json('ticket_promedio'))->toBe(3213.0);
+
+    $buckets = collect($response->json('sales_buckets'));
+    $otros = $buckets->firstWhere('label', 'Otros');
+
+    expect((float) $otros['total'])->toBe(3213.0)
+        ->and((int) $otros['quantity'])->toBe(3);
+
+    $bucketTotal = round($buckets->sum(fn ($bucket) => (float) $bucket['total']), 2);
+    expect($bucketTotal)->toBe(3213.0)
+        ->and($bucketTotal)->toBe((float) $response->json('ventas_totales'));
+
+    Carbon::setTestNow();
+});
+
 it('keeps seller dashboard access for supervisor and supernumerario staff', function (string $role) {
     Carbon::setTestNow(Carbon::parse('2026-07-29 15:00:00', 'America/Bogota'));
 

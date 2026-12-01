@@ -32,7 +32,13 @@ it('hides the direcciones tab from seller mi cuenta', function () {
         ->assertOk()
         ->assertSee('data-tab-trigger="mi-ruta"', false)
         ->assertSee('Mi Ruta')
-        ->assertDontSee('data-tab-trigger="addresses"', false);
+        ->assertDontSee('data-tab-trigger="addresses"', false)
+        ->assertSee('id="seller-dashboard"', false)
+        ->assertSee('id="kpi-pedidos"', false)
+        ->assertSee('id="kpi-ventas"', false)
+        ->assertSee('id="kpi-ticket"', false)
+        ->assertSee('aria-expanded="false"', false)
+        ->assertSee('id="seller-dash-details"', false);
 });
 
 it('shows seller tabs and hides direcciones for supernumerario mi cuenta', function () {

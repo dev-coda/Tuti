@@ -128,7 +128,7 @@
                             <label for="level" class="block text-sm font-medium text-gray-700">Aplicar a</label>
                             <select name="level" id="level" required
                                 class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
-                                <option value="products" {{ old('level', $promocion->level) == 'products' ? 'selected' : '' }}>Productos Específicos</option>
+                                <option value="products" {{ old('level', $promocion->level) == 'products' ? 'selected' : '' }}>Referencias (SKU)</option>
                                 <option value="categories" {{ old('level', $promocion->level) == 'categories' ? 'selected' : '' }}>Categorías</option>
                                 <option value="brands" {{ old('level', $promocion->level) == 'brands' ? 'selected' : '' }}>Marcas</option>
                                 <option value="vendors" {{ old('level', $promocion->level) == 'vendors' ? 'selected' : '' }}>Proveedores</option>
@@ -144,7 +144,7 @@
                             
                             <!-- Search Input -->
                             <div class="mt-1 mb-3">
-                                <input type="text" id="element_search" placeholder="Buscar elementos..." 
+                                <input type="text" id="element_search" placeholder="Buscar por nombre o referencia (SKU)..." 
                                        class="block w-full border-gray-300 rounded-md shadow-sm focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm">
                             </div>
                             
@@ -233,6 +233,23 @@ document.addEventListener('DOMContentLoaded', function() {
     let currentType = '';
     let searchTimeout = null;
 
+    function pickerText(value) {
+        return String(value ?? '')
+            .replace(/&/g, '&amp;')
+            .replace(/</g, '&lt;')
+            .replace(/>/g, '&gt;')
+            .replace(/"/g, '&quot;');
+    }
+
+    function pickerJs(value) {
+        return String(value ?? '')
+            .replace(/\\/g, '\\\\')
+            .replace(/\r?\n/g, ' ')
+            .replace(/'/g, "\\'")
+            .replace(/"/g, '&quot;')
+            .replace(/</g, '&lt;');
+    }
+
     // Initialize with existing selected elements
     const existingIds = JSON.parse(levelIdsInput.value || '[]');
     selectedElements = existingIds.map(id => ({ id: parseInt(id), name: `Elemento ${id}`, description: 'Cargando...' }));
@@ -281,7 +298,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function updateSelectedElementsWithRealData(elements) {
         selectedElements = selectedElements.map(selected => {
-            const realElement = elements.find(el => el.id === selected.id);
+            const realElement = Array.isArray(elements) ? elements.find(el => Number(el.id) === Number(selected.id)) : null;
             if (realElement) {
                 return {
                     id: realElement.id,
@@ -295,20 +312,23 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function displayElements(elements) {
-        if (elements.length === 0) {
+        if (!Array.isArray(elements) || elements.length === 0) {
             availableElements.innerHTML = '<div class="p-3 text-center text-gray-500">No se encontraron elementos</div>';
             return;
         }
 
         const elementsHtml = elements.map(element => {
-            const isSelected = selectedElements.some(selected => selected.id === element.id);
+            const id = Number(element.id);
+            const name = pickerText(element.name);
+            const description = pickerText(element.description);
+            const isSelected = selectedElements.some(selected => Number(selected.id) === id);
             return `
-                <div class="p-3 border-b border-gray-200 hover:bg-gray-50 cursor-pointer ${isSelected ? 'bg-blue-50' : ''}" 
-                     onclick="toggleElement(${element.id}, '${element.name.replace(/'/g, "\\'")}', '${element.description.replace(/'/g, "\\'")}')">
+                <div class="p-3 border-b border-gray-200 hover:bg-gray-50 cursor-pointer ${isSelected ? 'bg-blue-50' : ''}"
+                     onclick="toggleElement(${id}, '${pickerJs(element.name)}', '${pickerJs(element.description)}')">
                     <div class="flex items-center justify-between">
                         <div>
-                            <div class="font-medium text-gray-900">${element.name}</div>
-                            <div class="text-sm text-gray-500">${element.description}</div>
+                            <div class="font-medium text-gray-900">${name}</div>
+                            <div class="text-sm text-gray-500">${description}</div>
                         </div>
                         ${isSelected ? '<span class="text-blue-600">✓</span>' : ''}
                     </div>
@@ -320,7 +340,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function toggleElement(id, name, description) {
-        const existingIndex = selectedElements.findIndex(element => element.id === id);
+        const existingIndex = selectedElements.findIndex(element => Number(element.id) === Number(id));
         
         if (existingIndex > -1) {
             // Remove element
@@ -354,7 +374,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function removeElement(id) {
-        selectedElements = selectedElements.filter(element => element.id !== id);
+        selectedElements = selectedElements.filter(element => Number(element.id) !== Number(id));
         updateSelectedDisplay();
         updateHiddenInput();
         loadElements(currentType, elementSearch.value); // Refresh to update selection state

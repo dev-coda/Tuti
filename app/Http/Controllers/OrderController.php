@@ -6,6 +6,7 @@ use App\Exports\ClientOrdersExport;
 use App\Models\Brand;
 use App\Models\Category;
 use App\Models\Order;
+use App\Models\Product;
 use App\Models\Setting;
 use App\Models\User;
 use App\Models\Vendor;
@@ -13,13 +14,25 @@ use App\Models\Zone;
 use App\Models\ZoneRoute;
 use App\Models\ZoneWarehouse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\DB;
 use Carbon\Carbon;
 use App\Repositories\UserRepository;
 use Maatwebsite\Excel\Facades\Excel;
 
 class OrderController extends Controller
 {
+    /**
+     * Visit days offered in Mi Ruta, same set as client registration (DiaRecorrido).
+     *
+     * @var array<string, int>
+     */
+    private const MY_ROUTE_DAYS = [
+        'LUNES' => 1,
+        'MARTES' => 2,
+        'MIERCOLES' => 3,
+        'JUEVES' => 4,
+        'VIERNES' => 5,
+    ];
+
     public function index(Request $request)
     {
         $user = auth()->user();
@@ -205,9 +218,10 @@ class OrderController extends Controller
 
     /**
      * Data for the seller "Mi Ruta" tab: routes available in the seller's zone and,
-     * once a route is selected, the clients whose visit day matches today (Colombia).
+     * once a route is selected, the clients whose visit day matches the chosen day
+     * (defaults to today in Colombia, same weekday set as client registration).
      *
-     * @return array{sellerZone:string,zoneOptions:\Illuminate\Support\Collection,coversAllZones:bool,routeOptions:\Illuminate\Support\Collection,selectedRoute:string,searchTerm:string,clients:\Illuminate\Support\Collection|null,todayLabel:string}
+     * @return array{sellerZone:string,zoneOptions:\Illuminate\Support\Collection,coversAllZones:bool,routeOptions:\Illuminate\Support\Collection,selectedRoute:string,searchTerm:string,clients:\Illuminate\Support\Collection|null,todayLabel:string,dayOptions:array<int, string>,selectedDay:string,selectedDayLabel:string,filtersByToday:bool}
      */
     private function buildMyRouteData(User $user, Request $request): array
     {
@@ -234,6 +248,13 @@ class OrderController extends Controller
         }
 
         $today = Carbon::now($this->sellerReportTimezone());
+        $requestedDay = $this->normalizeRouteDay((string) $request->input('dia', ''));
+        $todayKey = array_search($today->dayOfWeek, self::MY_ROUTE_DAYS, true);
+        $selectedDay = $requestedDay ?? ($todayKey !== false ? $todayKey : '');
+        $filterDow = $selectedDay !== '' ? self::MY_ROUTE_DAYS[$selectedDay] : $today->dayOfWeek;
+        $selectedDayLabel = $selectedDay !== ''
+            ? ucfirst(strtolower($selectedDay))
+            : $today->locale('es')->isoFormat('dddd');
 
         $routeOptions = $sellerZone === ''
             ? collect()
@@ -254,8 +275,6 @@ class OrderController extends Controller
 
         $clients = null;
         if ($selectedRoute !== '') {
-            $todayDow = $today->dayOfWeek;
-
             $clients = Zone::query()
                 ->with([
                     'user:id,name,document,business_name,phone,mobile_phone,whatsapp,email,order_sequence,city_id',
@@ -265,7 +284,7 @@ class OrderController extends Controller
                 ->where('route', $selectedRoute)
                 ->get()
                 ->filter(fn (Zone $zone) => $zone->user !== null
-                    && Zone::carbonDayOfWeekFromDay($zone->day) === $todayDow)
+                    && Zone::carbonDayOfWeekFromDay($zone->day) === $filterDow)
                 ->sortBy(function (Zone $zone) {
                     // Visit order (aOrden) first when available, then name.
                     $sequence = (int) ($zone->user->order_sequence ?? 0);
@@ -298,7 +317,24 @@ class OrderController extends Controller
             'searchTerm' => $searchTerm,
             'clients' => $clients,
             'todayLabel' => $today->locale('es')->isoFormat('dddd D [de] MMMM'),
+            'dayOptions' => array_keys(self::MY_ROUTE_DAYS),
+            'selectedDay' => $selectedDay,
+            'selectedDayLabel' => $selectedDayLabel,
+            'filtersByToday' => $filterDow === $today->dayOfWeek,
         ];
+    }
+
+    private function normalizeRouteDay(string $day): ?string
+    {
+        $normalized = strtr(mb_strtoupper(trim($day), 'UTF-8'), [
+            'Á' => 'A',
+            'É' => 'E',
+            'Í' => 'I',
+            'Ó' => 'O',
+            'Ú' => 'U',
+        ]);
+
+        return array_key_exists($normalized, self::MY_ROUTE_DAYS) ? $normalized : null;
     }
 
     public function export(Request $request)
@@ -635,39 +671,6 @@ class OrderController extends Controller
             ->whereNot('total', '0')
             ->whereBetween('created_at', [$fromUtc, $toUtc]);
 
-        $totalPedidos = (clone $ordersQuery)->count();
-        // Chunked sum — never hydrate the full date range at once (wide ranges OOM).
-        $ventasTotales = Order::sumTotalWithTaxForQuery($ordersQuery);
-        $ticketPromedio = $totalPedidos > 0 ? round($ventasTotales / $totalPedidos, 2) : 0;
-
-        // ── Row 2: fixed sales buckets ───────────────────────────
-        $baseConditions = fn ($q) => $q
-            ->where('orders.seller_id', $user->id)
-            ->where('orders.total', '!=', 0)
-            ->whereBetween('orders.created_at', [$fromUtc, $toUtc]);
-
-        // Line sales with IVA (lista/SOAP basis). Approximate package + % discount in SQL;
-        // fixed_amount discounts are rare and still handled exactly by totalWithTax() KPIs.
-        // CASE clamps (not LEAST/GREATEST) so SQLite tests and Postgres prod both work.
-        $lineSalesSelect = 'COALESCE(SUM(
-            order_products.price * order_products.quantity
-            * CASE WHEN products.calculate_package_price THEN 1 ELSE COALESCE(NULLIF(order_products.package_quantity, 0), 1) END
-            * (1 - (
-                CASE
-                    WHEN COALESCE(order_products.percentage, 0) < 0 THEN 0
-                    WHEN COALESCE(order_products.percentage, 0) > 100 THEN 100
-                    ELSE COALESCE(order_products.percentage, 0)
-                END
-            ) / 100.0)
-            * (1 + COALESCE(taxes.tax, 0) / 100.0)
-        ), 0) as total, COALESCE(SUM(order_products.quantity), 0) as quantity';
-
-        $salesBy = function (callable $constrain) use ($baseConditions, $lineSalesSelect) {
-            return $this->summarizeSellerDashboardSales($baseConditions, $lineSalesSelect, $constrain);
-        };
-
-        $emptyBucket = ['total' => 0.0, 'quantity' => 0];
-
         // Name match (case/accent-insensitive). Settings category IDs are not used here:
         // sellerDashboard already resolves buckets by catalog names, not seller_dashboard_categories.
         $tronexBrandIds = $this->catalogIdsMatchingNames(Brand::class, ['Tronex']);
@@ -700,76 +703,73 @@ class OrderController extends Controller
         $alcalinaIds = $this->categoryIdsMatchingTokens(['alcalina', 'alkalina']);
         $manganesoIds = $this->categoryIdsMatchingTokens(['manganeso']);
 
-        $alcalinaSales = ($tronexBrandIds === [] || $alcalinaIds === [])
-            ? $emptyBucket
-            : $salesBy(function ($query) use ($tronexBrandIds, $alcalinaIds) {
-                $query->whereIn('products.brand_id', $tronexBrandIds);
-                $this->constrainSellerDashboardCategories($query, $alcalinaIds, true);
-            });
-
-        $manganesoSales = ($tronexBrandIds === [] || $manganesoIds === [])
-            ? $emptyBucket
-            : $salesBy(function ($query) use ($tronexBrandIds, $manganesoIds, $alcalinaIds) {
-                $query->whereIn('products.brand_id', $tronexBrandIds);
-                $this->constrainSellerDashboardCategories($query, $manganesoIds, true);
-                $this->constrainSellerDashboardCategories($query, $alcalinaIds, false);
-            });
-
-        $encendedoresSales = $encendedoresBrandIds === []
-            ? $emptyBucket
-            : $salesBy(fn ($query) => $query->whereIn('products.brand_id', $encendedoresBrandIds));
-
-        $bombillosSales = $bombillosBrandIds === []
-            ? $emptyBucket
-            : $salesBy(fn ($query) => $query->whereIn('products.brand_id', $bombillosBrandIds));
-
-        $tronexOtrosSales = $tronexBrandIds === []
-            ? $emptyBucket
-            : $salesBy(function ($query) use ($tronexBrandIds, $alcalinaIds, $manganesoIds) {
-                $query->whereIn('products.brand_id', $tronexBrandIds);
-                $this->constrainSellerDashboardCategories(
-                    $query,
-                    array_values(array_unique(array_merge($alcalinaIds, $manganesoIds))),
-                    false
-                );
-            });
-
-        // Named "Otros" brands plus anything that did not land in another bucket,
-        // so the category cards add up to Ventas totales.
-        $classifiedBrandIds = array_values(array_unique(array_merge($claimedBrandIds, $tercerosBrandIds)));
-        $otrosSales = $salesBy(function ($query) use ($otrosBrandIds, $classifiedBrandIds) {
-            if ($otrosBrandIds === [] && $classifiedBrandIds === []) {
-                return;
-            }
-
-            $query->where(function ($inner) use ($otrosBrandIds, $classifiedBrandIds) {
-                $this->whereOtrosOrUnclassifiedBrands($inner, $otrosBrandIds, $classifiedBrandIds);
-            });
-        });
-
-        $tercerosSales = $tercerosBrandIds === []
-            ? $emptyBucket
-            : $salesBy(fn ($query) => $query->whereIn('products.brand_id', $tercerosBrandIds));
-
-        $buckets = [
-            ['label' => 'Alkalina',      'total' => round($alcalinaSales['total'], 2),      'quantity' => $alcalinaSales['quantity']],
-            ['label' => 'Manganeso',     'total' => round($manganesoSales['total'], 2),     'quantity' => $manganesoSales['quantity']],
-            ['label' => 'Encendedores',  'total' => round($encendedoresSales['total'], 2),  'quantity' => $encendedoresSales['quantity']],
-            ['label' => 'Bombillos',     'total' => round($bombillosSales['total'], 2),     'quantity' => $bombillosSales['quantity']],
-            ['label' => 'TRONEX Otros',  'total' => round($tronexOtrosSales['total'], 2),   'quantity' => $tronexOtrosSales['quantity']],
-            ['label' => 'Otros',         'total' => round($otrosSales['total'], 2),         'quantity' => $otrosSales['quantity']],
-            ['label' => 'TERCEROS',      'total' => round($tercerosSales['total'], 2),      'quantity' => $tercerosSales['quantity']],
+        $bucketSets = [
+            'tronex' => array_fill_keys($tronexBrandIds, true),
+            'encendedores' => array_fill_keys($encendedoresBrandIds, true),
+            'bombillos' => array_fill_keys($bombillosBrandIds, true),
+            'terceros' => array_fill_keys($tercerosBrandIds, true),
+            'alcalina' => array_fill_keys($alcalinaIds, true),
+            'manganeso' => array_fill_keys($manganesoIds, true),
         ];
 
-        $bucketSum = round(array_sum(array_column($buckets, 'total')), 2);
-        $gap = round($ventasTotales - $bucketSum, 2);
-        if ($gap > 0.009) {
-            foreach ($buckets as &$bucket) {
-                if ($bucket['label'] === 'Otros') {
-                    $bucket['total'] = round($bucket['total'] + $gap, 2);
+        $bucketTotals = [
+            'Alkalina' => ['total' => 0.0, 'quantity' => 0.0],
+            'Manganeso' => ['total' => 0.0, 'quantity' => 0.0],
+            'Encendedores' => ['total' => 0.0, 'quantity' => 0.0],
+            'Bombillos' => ['total' => 0.0, 'quantity' => 0.0],
+            'TRONEX Otros' => ['total' => 0.0, 'quantity' => 0.0],
+            'Otros' => ['total' => 0.0, 'quantity' => 0.0],
+            'TERCEROS' => ['total' => 0.0, 'quantity' => 0.0],
+        ];
+
+        // One pass, same tax-inclusive line total as the order. Every peso lands in
+        // one bucket, so the cards add up to Ventas totales (prices include IVA).
+        $totalPedidos = 0;
+        $ventasTotales = 0.0;
+
+        (clone $ordersQuery)
+            ->with(['products.product.tax', 'products.product.categories'])
+            ->chunkById(200, function ($orders) use (&$totalPedidos, &$ventasTotales, &$bucketTotals, $bucketSets) {
+                foreach ($orders as $order) {
+                    $totalPedidos++;
+                    $orderTotal = $order->totalWithTax();
+                    $ventasTotales += $orderTotal;
+
+                    $lines = $order->products->values();
+                    if ($lines->isEmpty()) {
+                        $bucketTotals['Otros']['total'] += $orderTotal;
+
+                        continue;
+                    }
+
+                    $running = 0.0;
+                    $last = $lines->count() - 1;
+                    foreach ($lines as $index => $line) {
+                        if ($index === $last) {
+                            $amount = round($orderTotal - $running, 2);
+                        } else {
+                            $lineAmount = $order->lineTotalWithTax($line) ?? 0.0;
+                            $amount = round($lineAmount, 2);
+                            $running = round($running + $amount, 2);
+                        }
+
+                        $label = $this->sellerDashboardBucketLabel($line->product, $bucketSets);
+                        $bucketTotals[$label]['total'] += $amount;
+                        $bucketTotals[$label]['quantity'] += (float) $line->quantity;
+                    }
                 }
-            }
-            unset($bucket);
+            });
+
+        $ventasTotales = round($ventasTotales, 2);
+        $ticketPromedio = $totalPedidos > 0 ? round($ventasTotales / $totalPedidos, 2) : 0;
+
+        $buckets = [];
+        foreach ($bucketTotals as $label => $bucket) {
+            $buckets[] = [
+                'label' => $label,
+                'total' => round($bucket['total'], 2),
+                'quantity' => (int) $bucket['quantity'],
+            ];
         }
 
         return response()->json([
@@ -878,76 +878,61 @@ class OrderController extends Controller
     }
 
     /**
-     * @param  callable(\Illuminate\Database\Query\Builder): void  $baseConditions
-     * @param  callable(\Illuminate\Database\Query\Builder): void  $constrain
-     * @return array{total: float, quantity: int}
-     */
-    private function summarizeSellerDashboardSales(callable $baseConditions, string $lineSalesSelect, callable $constrain): array
-    {
-        $query = DB::table('orders')
-            ->join('order_products', 'orders.id', '=', 'order_products.order_id')
-            ->join('products', 'order_products.product_id', '=', 'products.id')
-            ->leftJoin('taxes', 'products.tax_id', '=', 'taxes.id')
-            ->where(fn ($q) => $baseConditions($q));
-
-        $constrain($query);
-
-        $row = $query->selectRaw($lineSalesSelect)->first();
-
-        return ['total' => (float) $row->total, 'quantity' => (int) $row->quantity];
-    }
-
-    /**
-     * GP / GE / Rocket, plus brands that are not claimed by any other bucket.
+     * One bucket per line. Tronex categories win, then brand buckets, then Otros.
      *
-     * @param  array<int>  $otrosBrandIds
-     * @param  array<int>  $classifiedBrandIds
+     * @param  array{
+     *     tronex: array<int, true>,
+     *     encendedores: array<int, true>,
+     *     bombillos: array<int, true>,
+     *     terceros: array<int, true>,
+     *     alcalina: array<int, true>,
+     *     manganeso: array<int, true>
+     * }  $sets
      */
-    private function whereOtrosOrUnclassifiedBrands($query, array $otrosBrandIds, array $classifiedBrandIds): void
+    private function sellerDashboardBucketLabel(?Product $product, array $sets): string
     {
-        $unclassified = function ($inner) use ($classifiedBrandIds) {
-            if ($classifiedBrandIds === []) {
-                return;
+        $brandId = (int) ($product?->brand_id ?? 0);
+        $categoryIds = [];
+        if ($product) {
+            foreach ($product->categories as $category) {
+                $categoryIds[(int) $category->id] = true;
+            }
+        }
+
+        $inCategories = function (array $wanted) use ($categoryIds): bool {
+            foreach ($wanted as $id => $_) {
+                if (isset($categoryIds[(int) $id])) {
+                    return true;
+                }
             }
 
-            $inner->where(function ($brand) use ($classifiedBrandIds) {
-                $brand->whereNotIn('products.brand_id', $classifiedBrandIds)
-                    ->orWhereNull('products.brand_id');
-            });
+            return false;
         };
 
-        if ($otrosBrandIds !== []) {
-            $query->whereIn('products.brand_id', $otrosBrandIds);
-            if ($classifiedBrandIds !== []) {
-                $query->orWhere($unclassified);
+        if ($brandId !== 0 && isset($sets['tronex'][$brandId])) {
+            if ($sets['alcalina'] !== [] && $inCategories($sets['alcalina'])) {
+                return 'Alkalina';
+            }
+            if ($sets['manganeso'] !== [] && $inCategories($sets['manganeso']) && ($sets['alcalina'] === [] || ! $inCategories($sets['alcalina']))) {
+                return 'Manganeso';
             }
 
-            return;
+            return 'TRONEX Otros';
         }
 
-        $unclassified($query);
-    }
-
-    /**
-     * @param  array<int>  $categoryIds
-     */
-    private function constrainSellerDashboardCategories($query, array $categoryIds, bool $include): void
-    {
-        if ($categoryIds === []) {
-            if ($include) {
-                $query->whereRaw('0 = 1');
-            }
-
-            return;
+        if ($brandId !== 0 && isset($sets['encendedores'][$brandId])) {
+            return 'Encendedores';
         }
 
-        $method = $include ? 'whereIn' : 'whereNotIn';
-        $query->{$method}('order_products.product_id', function ($sub) use ($categoryIds) {
-            $sub->select('product_id')
-                ->from('category_product')
-                ->whereIn('category_id', $categoryIds)
-                ->distinct();
-        });
+        if ($brandId !== 0 && isset($sets['bombillos'][$brandId])) {
+            return 'Bombillos';
+        }
+
+        if ($brandId !== 0 && isset($sets['terceros'][$brandId])) {
+            return 'TERCEROS';
+        }
+
+        return 'Otros';
     }
 
     /**

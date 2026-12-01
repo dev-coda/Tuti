@@ -333,7 +333,12 @@ class DiscountService
     {
         switch ($volumeDiscount->applies_to) {
             case 'products':
-                return $volumeDiscount->products->contains($product);
+                $ids = collect($volumeDiscount->applies_to_ids ?? [])->map(fn ($id) => (int) $id);
+                if ($ids->contains((int) $product->id)) {
+                    return true;
+                }
+
+                return $volumeDiscount->products->contains('id', $product->id);
             case 'categories':
                 return $product->categories->whereIn('id', $volumeDiscount->applies_to_ids ?? [])->isNotEmpty();
             case 'brands':

@@ -46,6 +46,10 @@ class VolumeDiscountController extends Controller
      */
     public function store(Request $request)
     {
+        $request->merge([
+            'applies_to_ids' => $this->idList($request->input('applies_to_ids')),
+        ]);
+
         $validate = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -66,16 +70,16 @@ class VolumeDiscountController extends Controller
         }
 
         // Validate max_quantity is greater than min_quantity
-        if ($validate['max_quantity'] && $validate['max_quantity'] <= $validate['min_quantity']) {
+        if (! empty($validate['max_quantity']) && $validate['max_quantity'] <= $validate['min_quantity']) {
             return back()->withErrors(['max_quantity' => 'La cantidad máxima debe ser mayor que la cantidad mínima']);
         }
 
-        $volumeDiscount = VolumeDiscount::create($validate);
-
-        // Sync products if applies_to is products
-        if ($validate['applies_to'] === 'products' && $request->has('product_ids')) {
-            $volumeDiscount->products()->sync($request->product_ids);
+        if ($validate['applies_to'] !== 'cart' && empty($validate['applies_to_ids'])) {
+            return back()->withErrors(['applies_to_ids' => 'Selecciona al menos una referencia.'])->withInput();
         }
+
+        $volumeDiscount = VolumeDiscount::create($validate);
+        $this->syncScopedProducts($volumeDiscount, $validate['applies_to'], $validate['applies_to_ids'] ?? []);
 
         return redirect()->route('promociones.descuento-volumen')->with('success', 'Descuento por volumen creado exitosamente');
     }
@@ -109,6 +113,10 @@ class VolumeDiscountController extends Controller
      */
     public function update(Request $request, VolumeDiscount $volumeDiscount)
     {
+        $request->merge([
+            'applies_to_ids' => $this->idList($request->input('applies_to_ids')),
+        ]);
+
         $validate = $request->validate([
             'name' => 'required|string|max:255',
             'description' => 'nullable|string',
@@ -129,18 +137,57 @@ class VolumeDiscountController extends Controller
         }
 
         // Validate max_quantity is greater than min_quantity
-        if ($validate['max_quantity'] && $validate['max_quantity'] <= $validate['min_quantity']) {
+        if (! empty($validate['max_quantity']) && $validate['max_quantity'] <= $validate['min_quantity']) {
             return back()->withErrors(['max_quantity' => 'La cantidad máxima debe ser mayor que la cantidad mínima']);
         }
 
-        $volumeDiscount->update($validate);
-
-        // Sync products if applies_to is products
-        if ($validate['applies_to'] === 'products' && $request->has('product_ids')) {
-            $volumeDiscount->products()->sync($request->product_ids);
+        if ($validate['applies_to'] !== 'cart' && empty($validate['applies_to_ids'])) {
+            return back()->withErrors(['applies_to_ids' => 'Selecciona al menos una referencia.'])->withInput();
         }
 
+        $volumeDiscount->update($validate);
+        $this->syncScopedProducts($volumeDiscount, $validate['applies_to'], $validate['applies_to_ids'] ?? []);
+
         return redirect()->route('promociones.descuento-volumen')->with('success', 'Descuento por volumen actualizado exitosamente');
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     */
+    private function syncScopedProducts(VolumeDiscount $volumeDiscount, string $appliesTo, array $ids): void
+    {
+        if ($appliesTo === 'products') {
+            $volumeDiscount->products()->sync($ids);
+
+            return;
+        }
+
+        $volumeDiscount->products()->detach();
+    }
+
+    /**
+     * @return array<int, int>
+     */
+    private function idList(mixed $value): array
+    {
+        if (is_string($value)) {
+            $trimmed = trim($value);
+            if ($trimmed === '') {
+                return [];
+            }
+            $decoded = json_decode($trimmed, true);
+            if (json_last_error() === JSON_ERROR_NONE && is_array($decoded)) {
+                $value = $decoded;
+            } else {
+                $value = preg_split('/\s*,\s*/', $trimmed) ?: [];
+            }
+        }
+
+        if (! is_array($value)) {
+            return [];
+        }
+
+        return array_values(array_unique(array_filter(array_map('intval', $value))));
     }
 
     /**

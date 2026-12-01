@@ -639,7 +639,7 @@ HTML;
             $recipient = 'administradorbdtat@tronex.com';
             $subject = 'Actualización de datos de cliente - ' . ($updateRequest->business_name ?: $updateRequest->name ?: $updateRequest->document);
 
-            $updateRequest->loadMissing(['seller:id,name,email', 'client:id,name,document']);
+            $updateRequest->loadMissing(['seller:id,name,email', 'client:id,name,document', 'zone:id,code']);
 
             $html = view('emails.client-data-update', [
                 'updateRequest' => $updateRequest,

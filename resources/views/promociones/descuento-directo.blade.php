@@ -7,7 +7,68 @@
             <div class="p-6 text-gray-900">
                     <div class="mb-6">
                         <h1 class="text-2xl font-bold text-gray-900">Descuento Directo</h1>
-                        <p class="text-gray-600">Configura descuentos por marca y proveedor</p>
+                        <p class="text-gray-600">Configura descuentos por marca, proveedor o referencias (SKU)</p>
+                    </div>
+
+                    @if(session('success'))
+                        <div class="mb-6 rounded-lg border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800">
+                            {{ session('success') }}
+                        </div>
+                    @endif
+
+                    <div class="mb-8 border border-gray-200 rounded-lg p-4">
+                        <h2 class="text-lg font-semibold text-gray-900">Aplicar a referencias</h2>
+                        <p class="text-sm text-gray-600 mt-1 mb-4">Busca por SKU o nombre y aplica el descuento directo a esas referencias. La etiqueta de descuento aparece en la tienda cuando el producto queda con descuento.</p>
+
+                        <form action="{{ route('promociones.descuento-directo.store') }}" method="POST" class="space-y-4" id="direct-discount-form">
+                            @csrf
+                            <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                                <div>
+                                    <label for="direct_discount_type" class="block text-sm font-medium text-gray-700">Tipo</label>
+                                    <select name="discount_type" id="direct_discount_type" class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                                        <option value="percentage" @selected(old('discount_type', 'percentage') === 'percentage')>Porcentaje (%)</option>
+                                        <option value="fixed_amount" @selected(old('discount_type') === 'fixed_amount')>Valor fijo ($)</option>
+                                    </select>
+                                    @error('discount_type')
+                                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                                <div>
+                                    <label for="direct_discount" class="block text-sm font-medium text-gray-700">Valor</label>
+                                    <input type="number" name="discount" id="direct_discount" min="0" step="1" value="{{ old('discount') }}" required
+                                        class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                                    @error('discount')
+                                        <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                                    @enderror
+                                </div>
+                                <div class="flex items-end">
+                                    <label class="inline-flex items-center mb-2">
+                                        <input type="checkbox" name="first_purchase_only" value="1" @checked(old('first_purchase_only')) class="rounded border-gray-300 text-blue-600">
+                                        <span class="ml-2 text-sm text-gray-700">Solo primera compra</span>
+                                    </label>
+                                </div>
+                            </div>
+
+                            <div>
+                                <label for="direct_reference_search" class="block text-sm font-medium text-gray-700">Referencias</label>
+                                <input type="text" id="direct_reference_search" placeholder="Buscar por nombre o referencia (SKU)..."
+                                    class="mt-1 block w-full border-gray-300 rounded-md shadow-sm focus:ring-blue-500 focus:border-blue-500 sm:text-sm">
+                                <div id="direct_selected_references" class="flex flex-wrap gap-2 mt-3"></div>
+                                <div id="direct_reference_results" class="mt-2 max-h-60 overflow-y-auto border border-gray-300 rounded-md">
+                                    <div class="p-3 text-sm text-gray-500">Escribe al menos 2 caracteres para buscar referencias.</div>
+                                </div>
+                                <input type="hidden" name="product_ids" id="direct_product_ids" value="{{ old('product_ids') }}">
+                                @error('product_ids')
+                                    <p class="mt-1 text-sm text-red-600">{{ $message }}</p>
+                                @enderror
+                            </div>
+
+                            <div class="flex justify-end">
+                                <button type="submit" class="inline-flex items-center px-4 py-2 bg-blue-600 text-white rounded-md hover:bg-blue-700">
+                                    Aplicar descuento directo
+                                </button>
+                            </div>
+                        </form>
                     </div>
 
                     <!-- Brands Section -->
@@ -190,4 +251,126 @@
             </div>
         </div>
     </div>
+
+<script>
+document.addEventListener('DOMContentLoaded', function () {
+    const searchInput = document.getElementById('direct_reference_search');
+    const results = document.getElementById('direct_reference_results');
+    const selectedBox = document.getElementById('direct_selected_references');
+    const idsInput = document.getElementById('direct_product_ids');
+    const endpoint = @json(route('promociones.elements'));
+    let selected = [];
+    let timer = null;
+
+    function text(value) {
+        return String(value ?? '');
+    }
+
+    function syncInput() {
+        idsInput.value = JSON.stringify(selected.map(item => item.id));
+    }
+
+    function renderSelected() {
+        selectedBox.replaceChildren();
+        selected.forEach(item => {
+            const chip = document.createElement('span');
+            chip.className = 'inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-blue-100 text-blue-800';
+            chip.append(document.createTextNode(item.name));
+            const remove = document.createElement('button');
+            remove.type = 'button';
+            remove.className = 'ml-1 text-blue-600';
+            remove.textContent = '×';
+            remove.addEventListener('click', function () {
+                selected = selected.filter(entry => entry.id !== item.id);
+                syncInput();
+                renderSelected();
+            });
+            chip.appendChild(remove);
+            selectedBox.appendChild(chip);
+        });
+    }
+
+    function renderResults(items) {
+        results.replaceChildren();
+        if (!items.length) {
+            const empty = document.createElement('div');
+            empty.className = 'p-3 text-sm text-gray-500';
+            empty.textContent = 'No se encontraron referencias.';
+            results.appendChild(empty);
+            return;
+        }
+
+        items.forEach(item => {
+            const id = Number(item.id);
+            const row = document.createElement('button');
+            row.type = 'button';
+            row.className = 'w-full text-left p-3 border-b border-gray-200 hover:bg-gray-50';
+            const title = document.createElement('div');
+            title.className = 'text-sm font-medium text-gray-900';
+            title.textContent = text(item.name);
+            const sub = document.createElement('div');
+            sub.className = 'text-xs text-gray-500';
+            sub.textContent = text(item.description);
+            row.appendChild(title);
+            row.appendChild(sub);
+            row.addEventListener('click', function () {
+                if (!selected.some(entry => entry.id === id)) {
+                    selected.push({ id: id, name: text(item.name) });
+                    syncInput();
+                    renderSelected();
+                }
+            });
+            results.appendChild(row);
+        });
+    }
+
+    try {
+        const initial = JSON.parse(idsInput.value || '[]');
+        if (Array.isArray(initial)) {
+            selected = initial.map(function (id) {
+                return { id: Number(id), name: 'Referencia ' + id };
+            }).filter(function (item) {
+                return item.id > 0;
+            });
+            renderSelected();
+        }
+    } catch (e) {}
+
+    searchInput.addEventListener('input', function () {
+        clearTimeout(timer);
+        const query = this.value.trim();
+        if (query.length < 2) {
+            results.replaceChildren();
+            const hint = document.createElement('div');
+            hint.className = 'p-3 text-sm text-gray-500';
+            hint.textContent = 'Escribe al menos 2 caracteres para buscar referencias.';
+            results.appendChild(hint);
+            return;
+        }
+
+        timer = setTimeout(function () {
+            const url = new URL(endpoint, window.location.origin);
+            url.searchParams.set('type', 'products');
+            url.searchParams.set('search', query);
+            fetch(url, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } })
+                .then(function (response) {
+                    if (!response.ok) {
+                        throw new Error('No se pudieron cargar las referencias');
+                    }
+                    return response.json();
+                })
+                .then(function (data) {
+                    renderResults(Array.isArray(data) ? data : []);
+                })
+                .catch(function () {
+                    results.replaceChildren();
+                    const error = document.createElement('div');
+                    error.className = 'p-3 text-sm text-red-600';
+                    error.textContent = 'Error al cargar referencias.';
+                    results.appendChild(error);
+                });
+        }, 300);
+    });
+});
+</script>
 @endsection

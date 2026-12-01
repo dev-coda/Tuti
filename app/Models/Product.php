@@ -382,11 +382,12 @@ class Product extends Model
     }
 
     /**
-     * Whether the auto DESCUENTO tag should appear on cards (product or brand discount only).
+     * Whether the auto DESCUENTO tag should appear on cards.
+     * Includes the product's own discount and direct brand/vendor discounts.
      */
     public function hasAnyDiscountForAutoTag(): bool
     {
-        return $this->discountAppliesFromSources(includeVendor: false);
+        return $this->discountAppliesFromSources(includeVendor: true);
     }
 
     /**

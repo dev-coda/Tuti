@@ -27,7 +27,20 @@ class PendingClientProvisioningService
         $document = $this->normalizeDocument((string) ($validated['Documento'] ?? ''));
         $businessName = trim((string) ($validated['NombreNegocio'] ?? ''));
         $legalName = trim((string) ($validated['RazonSocial'] ?? ''));
-        $displayName = $legalName !== '' ? $legalName : ($businessName !== '' ? $businessName : 'Cliente '.$document);
+        $personName = trim(implode(' ', array_filter([
+            $validated['PrimerNombre'] ?? '',
+            $validated['SegundoNombre'] ?? '',
+            $validated['PrimerApellido'] ?? '',
+            $validated['SegundoApellido'] ?? '',
+        ])));
+        // Persona natural is the person, not the razón social. Using the razón
+        // social as the account name is what made cédula clients look like
+        // personas jurídicas after registration.
+        if (($validated['TipoPersona'] ?? null) === 'natural' && $personName !== '') {
+            $displayName = $personName;
+        } else {
+            $displayName = $legalName !== '' ? $legalName : ($businessName !== '' ? $businessName : 'Cliente '.$document);
+        }
 
         $user = User::query()->where('document', $document)->first();
         $email = $this->resolveRegistrationEmail($validated['Correo'] ?? null, $document, $user?->id);

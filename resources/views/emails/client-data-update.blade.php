@@ -5,6 +5,7 @@
     <p><strong>ID solicitud:</strong> #{{ $updateRequest->id }}</p>
     <p><strong>Fecha:</strong> {{ $updateRequest->created_at?->format('d/m/Y H:i') }}</p>
     <p><strong>Cliente:</strong> {{ $updateRequest->name ?: '-' }} ({{ $updateRequest->document ?: '-' }})</p>
+    <p><strong>CustRuteroID:</strong> {{ $updateRequest->zone?->code ?: '-' }}</p>
     @if($updateRequest->seller)
         <p><strong>Vendedor:</strong> {{ $updateRequest->seller->name }} ({{ $updateRequest->seller->email }})</p>
     @endif
