@@ -107,10 +107,10 @@ class Product extends Model
     }
 
     /**
-     * Get inventory records for this product
-     * NOTE: For products with variations, inventory is ALWAYS stored at the parent product level.
-     * All variation items (e.g., Small, Medium, Large) share the same inventory pool.
-     * Never look for inventory on individual variation items.
+     * Get inventory records for this product.
+     * Variation stock is stored on the parent product, keyed by variation_item_id when
+     * each option has its own Dynamics SKU. Options without a SKU may share a parent-level
+     * row (variation_item_id null); inventoryForBodega falls back to that shared row.
      */
     public function inventories()
     {
@@ -207,7 +207,15 @@ class Product extends Model
 
     public function inventoryForBodega(?string $bodegaCode, ?int $variationItemId = null): ?ProductInventory
     {
-        return $this->inventoryQueryForBodega($bodegaCode, $variationItemId)?->first();
+        $inv = $this->inventoryQueryForBodega($bodegaCode, $variationItemId)?->first();
+
+        // Variation options without their own synced row still share the parent pool
+        // (variation_item_id IS NULL). Fall back so PDP/cart/cards show that stock.
+        if ($inv === null && $variationItemId !== null && $bodegaCode !== null) {
+            $inv = $this->inventoryQueryForBodega($bodegaCode, null)?->first();
+        }
+
+        return $inv;
     }
 
     public function inventoryQueryForBodega(?string $bodegaCode, ?int $variationItemId = null): ?HasMany

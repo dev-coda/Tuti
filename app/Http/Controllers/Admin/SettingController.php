@@ -541,7 +541,6 @@ class SettingController extends Controller
             'express_48h_enabled' => 'nullable|in:1',
             'express_free_shipping_enabled' => 'nullable|in:1',
             'express_free_shipping_min' => 'nullable|numeric|min:0',
-            'fv_min_amount' => 'nullable|numeric|min:0',
         ]);
 
         // Update express 48h enabled setting
@@ -587,21 +586,34 @@ class SettingController extends Controller
         );
         \Illuminate\Support\Facades\Cache::forget('setting_express_free_shipping_min');
 
-        $fvMin = isset($validated['fv_min_amount'])
-            ? (string) max(0, (float) $validated['fv_min_amount'])
+        return back()->with('success', 'Configuración de entrega express actualizada exitosamente');
+    }
+
+    /**
+     * Update minimum purchase amount for autonomous (client-placed) orders.
+     */
+    public function updateAutonomousMinAmount(Request $request)
+    {
+        $validated = $request->validate([
+            'autonomous_min_amount' => 'nullable|numeric|min:0',
+        ]);
+
+        $min = isset($validated['autonomous_min_amount'])
+            ? (string) max(0, (float) $validated['autonomous_min_amount'])
             : '100000';
 
         Setting::updateOrCreate(
-            ['key' => 'fv_min_amount'],
+            ['key' => 'autonomous_min_amount'],
             [
-                'name' => 'Mínimo de compra pedidos FV',
-                'value' => $fvMin,
+                'name' => 'Mínimo de compra pedidos autónomos',
+                'value' => $min,
                 'show' => false,
             ]
         );
-        \Illuminate\Support\Facades\Cache::forget('setting_fv_min_amount');
+        Cache::forget('setting_autonomous_min_amount');
+        Cache::forget('setting_fv_min_amount');
 
-        return back()->with('success', 'Configuración de entrega express actualizada exitosamente');
+        return back()->with('success', 'Mínimo de pedidos autónomos actualizado exitosamente');
     }
 
     /**

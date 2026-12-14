@@ -193,6 +193,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('settings/update-vacation-mode', [SettingController::class, 'updateVacationMode'])->name('settings.update-vacation-mode');
     Route::post('settings/update-global-inventory', [SettingController::class, 'updateGlobalInventory'])->name('settings.update-global-inventory');
     Route::post('settings/update-express-48h', [SettingController::class, 'updateExpress48h'])->name('settings.update-express-48h');
+    Route::post('settings/update-autonomous-min-amount', [SettingController::class, 'updateAutonomousMinAmount'])->name('settings.update-autonomous-min-amount');
     Route::post('settings/update-force-delivery-date', [SettingController::class, 'updateForceDeliveryDate'])->name('settings.update-force-delivery-date');
     Route::post('settings/update-force-delivery-date-cities', [SettingController::class, 'updateForceDeliveryDateCities'])->name('settings.update-force-delivery-date-cities');
     Route::post('settings/process-waiting-orders', [SettingController::class, 'processWaitingOrders'])->name('settings.process-waiting-orders');
@@ -374,6 +375,7 @@ Route::middleware(['auth', 'role:admin'])->group(function () {
     Route::post('/orders/{order}/resend', [OrderController::class, 'resend'])->name('orders.resend');
     Route::post('/orders/{order}/retry-xml-transmission', [OrderController::class, 'retryXmlTransmission'])->name('orders.retry-xml-transmission');
     Route::post('/orders/{order}/redispatch', [OrderController::class, 'redispatch'])->name('orders.redispatch');
+    Route::post('/orders/{order}/sync-client', [OrderController::class, 'syncClientForDraft'])->name('orders.sync-client');
     Route::post('/orders/{order}/retry-confirmation-email', [OrderController::class, 'retryConfirmationEmail'])->name('orders.retry-confirmation-email');
     Route::post('/orders/{order}/retry-status-email', [OrderController::class, 'retryStatusEmail'])->name('orders.retry-status-email');
 

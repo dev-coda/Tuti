@@ -15,26 +15,39 @@
             <div class="flex items-center space-x-4">
                 <!-- Transmission Retry Buttons (Primary) -->
                 <div class="flex space-x-2">
-                    <form method="POST" action="{{ route('orders.retry-xml-transmission', $order) }}" class="inline">
-                        @csrf
-                        <button type="submit" class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-red-600 border border-transparent rounded-md hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
-                                onclick="return confirm('{{ $order->usesFvFulfillment() ? 'Se creará la FV en Dynamics y la guía de Coordinadora ahora mismo. ¿Continuar?' : '¿Reintentar la transmisión XML ahora?' }}')"
-                                title="{{ $order->usesFvFulfillment() ? 'Crea la FV en Dynamics y la guía Coordinadora de forma sincrónica' : 'Reenvía el XML de preventa a Tronex' }}">
-                            @svg('heroicon-o-arrow-path', 'w-4 h-4 mr-2')
-                            {{ $order->usesFvFulfillment() ? 'Transmitir a FV ahora' : 'Reintentar XML' }}
-                        </button>
-                    </form>
-
-                    @if($order->status_id !== \App\Models\Order::STATUS_PROCESSED)
-                        <form method="POST" action="{{ route('orders.redispatch', $order) }}" class="inline">
+                    @if($order->status_id === \App\Models\Order::STATUS_DRAFT && $order->user)
+                        <form method="POST" action="{{ route('orders.sync-client', $order) }}" class="inline">
                             @csrf
-                            <button type="submit" class="inline-flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
-                                    onclick="return confirm('Se volverá a encolar la orden para procesamiento en segundo plano. ¿Continuar?')"
-                                    title="Vuelve a encolar ProcessOrderAsync (requiere un worker activo)">
-                                @svg('heroicon-o-queue-list', 'w-4 h-4 mr-1')
-                                Re-encolar
+                            <button type="submit"
+                                    class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-orange-600 border border-transparent rounded-md hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500"
+                                    onclick="return confirm('Se consultará el rutero en Dynamics, se actualizarán los datos del cliente y se intentará transmitir este borrador. ¿Continuar?')"
+                                    title="Consulta getRuteros, actualiza zonas/perfil y transmite borradores elegibles">
+                                @svg('heroicon-o-arrow-path', 'w-4 h-4 mr-2')
+                                Sincronizar cliente y transmitir
                             </button>
                         </form>
+                    @else
+                        <form method="POST" action="{{ route('orders.retry-xml-transmission', $order) }}" class="inline">
+                            @csrf
+                            <button type="submit" class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-red-600 border border-transparent rounded-md hover:bg-red-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-red-500"
+                                    onclick="return confirm('{{ $order->usesFvFulfillment() ? 'Se creará la FV en Dynamics y la guía de Coordinadora ahora mismo. ¿Continuar?' : '¿Reintentar la transmisión XML ahora?' }}')"
+                                    title="{{ $order->usesFvFulfillment() ? 'Crea la FV en Dynamics y la guía Coordinadora de forma sincrónica' : 'Reenvía el XML de preventa a Tronex' }}">
+                                @svg('heroicon-o-arrow-path', 'w-4 h-4 mr-2')
+                                {{ $order->usesFvFulfillment() ? 'Transmitir a FV ahora' : 'Reintentar XML' }}
+                            </button>
+                        </form>
+
+                        @if($order->status_id !== \App\Models\Order::STATUS_PROCESSED)
+                            <form method="POST" action="{{ route('orders.redispatch', $order) }}" class="inline">
+                                @csrf
+                                <button type="submit" class="inline-flex items-center px-3 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-gray-500"
+                                        onclick="return confirm('Se volverá a encolar la orden para procesamiento en segundo plano. ¿Continuar?')"
+                                        title="Vuelve a encolar ProcessOrderAsync (requiere un worker activo)">
+                                    @svg('heroicon-o-queue-list', 'w-4 h-4 mr-1')
+                                    Re-encolar
+                                </button>
+                            </form>
+                        @endif
                     @endif
                     
                     <!-- Email Retry Buttons (Secondary) -->
@@ -109,6 +122,17 @@
                 @endif
                 @if($order->draft_reconciliation_at)
                     <p class="text-gray-500 text-xs">Último intento: {{ $order->draft_reconciliation_at->format('d/m/Y H:i') }}</p>
+                @endif
+                @if($order->user)
+                    <form method="POST" action="{{ route('orders.sync-client', $order) }}" class="mt-3">
+                        @csrf
+                        <button type="submit"
+                                class="inline-flex items-center px-3 py-2 text-xs font-medium text-white bg-orange-600 rounded hover:bg-orange-700"
+                                onclick="return confirm('Se consultará el rutero en Dynamics, se actualizarán los datos del cliente y se intentará transmitir este borrador. ¿Continuar?')"
+                                title="Consulta getRuteros, actualiza zonas/perfil y transmite borradores elegibles">
+                            Sincronizar datos del cliente
+                        </button>
+                    </form>
                 @endif
             @endif
         </div>

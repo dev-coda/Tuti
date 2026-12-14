@@ -69,7 +69,7 @@
         @endunless
 
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-5 sm:p-6 space-y-4">
-            <h2 class="text-lg font-semibold text-gray-900">Información del cliente</h2>
+            <h2 class="text-lg font-semibold text-gray-900">Responsable del establecimiento</h2>
             <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div>
                     <label for="document" class="block text-xs font-medium text-gray-500 mb-1">Cédula o NIT</label>
@@ -84,10 +84,34 @@
                     @error('business_name') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
                 <div class="sm:col-span-2">
-                    <label for="name" class="block text-xs font-medium text-gray-500 mb-1">Nombre completo *</label>
+                    <label for="name" class="block text-xs font-medium text-gray-500 mb-1">Responsable del establecimiento *</label>
                     <input type="text" name="name" id="name" value="{{ old('name', $client->name) }}" required
                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
                     @error('name') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+            </div>
+        </div>
+
+        <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-5 sm:p-6 space-y-4">
+            <h2 class="text-lg font-semibold text-gray-900">Datos de contacto</h2>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div>
+                    <label for="mobile_phone" class="block text-xs font-medium text-gray-500 mb-1">Celular *</label>
+                    <input type="text" name="mobile_phone" id="mobile_phone" value="{{ old('mobile_phone', $client->mobile_phone) }}" required
+                           class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
+                    @error('mobile_phone') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="phone" class="block text-xs font-medium text-gray-500 mb-1">Teléfono</label>
+                    <input type="text" name="phone" id="phone" value="{{ old('phone', $client->phone) }}"
+                           class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
+                    @error('phone') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="whatsapp" class="block text-xs font-medium text-gray-500 mb-1">WhatsApp</label>
+                    <input type="text" name="whatsapp" id="whatsapp" value="{{ old('whatsapp', $client->whatsapp) }}"
+                           class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
+                    @error('whatsapp') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
                 <div>
                     <label for="email" class="block text-xs font-medium text-gray-500 mb-1">
@@ -97,24 +121,6 @@
                            @if($isClientSelfService) required @endif
                            class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
                     @error('email') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="phone" class="block text-xs font-medium text-gray-500 mb-1">Teléfono</label>
-                    <input type="text" name="phone" id="phone" value="{{ old('phone', $client->phone) }}"
-                           class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
-                    @error('phone') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="mobile_phone" class="block text-xs font-medium text-gray-500 mb-1">Celular</label>
-                    <input type="text" name="mobile_phone" id="mobile_phone" value="{{ old('mobile_phone', $client->mobile_phone) }}"
-                           class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
-                    @error('mobile_phone') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="whatsapp" class="block text-xs font-medium text-gray-500 mb-1">WhatsApp</label>
-                    <input type="text" name="whatsapp" id="whatsapp" value="{{ old('whatsapp', $client->whatsapp) }}"
-                           class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
-                    @error('whatsapp') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
             </div>
         </div>

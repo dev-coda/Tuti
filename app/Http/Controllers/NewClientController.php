@@ -310,7 +310,7 @@ class NewClientController extends Controller
             'Departamento' => ['required', 'string', 'max:100'],
             'Ciudad' => ['required', 'string', 'max:100'],
             'Telefono' => ['nullable', 'string', 'regex:/^\d{7}$/'],
-            'Movil' => ['nullable', 'string', 'regex:/^\d{10}$/'],
+            'Movil' => ['required', 'string', 'regex:/^\d{10}$/'],
             'Whatsapp' => ['nullable', 'string', 'regex:/^\d{10}$/'],
             'Correo' => [
                 'required',
@@ -367,6 +367,8 @@ class NewClientController extends Controller
             'terms_accepted.accepted' => 'Debes aceptar los términos y condiciones.',
             'privacy_accepted.required' => 'Debes aceptar la política de privacidad y tratamiento de datos personales.',
             'privacy_accepted.accepted' => 'Debes aceptar la política de privacidad y tratamiento de datos personales.',
+            'Movil.required' => 'El celular es obligatorio.',
+            'Movil.regex' => 'El celular debe tener 10 dígitos.',
         ]);
 
         if ($isSellerFlow && ! $coversAllZones) {
@@ -420,13 +422,6 @@ class NewClientController extends Controller
                     'Documento' => 'No tienes cobertura sobre este cliente para agregar una sucursal.',
                 ]);
             }
-        }
-
-        $hasContact = ! empty($validated['Telefono']) || ! empty($validated['Movil']) || ! empty($validated['Whatsapp']);
-        if (! $hasContact) {
-            return back()->withInput()->withErrors([
-                'Telefono' => 'Debe proporcionar al menos un número de contacto (Teléfono, Móvil o WhatsApp).',
-            ]);
         }
 
         $maxDocuments = ($validated['TipoPersona'] ?? '') === 'juridica' ? 6 : 2;

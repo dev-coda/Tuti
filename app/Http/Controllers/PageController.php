@@ -279,6 +279,9 @@ class PageController extends Controller
                 'related.images',
                 'related.brand.vendor',
                 'related.bonifications',
+                'related.categories',
+                'related.tags',
+                'related.items',
                 'items',
                 'variation',
                 'labels',
@@ -293,7 +296,12 @@ class PageController extends Controller
         // Get related products for "Complementa tu compra" section
         $related = $product->related;
         if (!$related->count()) {
-            $related = Product::active()->with(['brand.vendor', 'images', 'bonifications'])->where('brand_id', $product->brand_id)->where('id', '!=', $product->id)->limit(4)->get();
+            $related = Product::active()
+                ->with(['brand.vendor', 'images', 'bonifications', 'categories', 'tags', 'items'])
+                ->where('brand_id', $product->brand_id)
+                ->where('id', '!=', $product->id)
+                ->limit(4)
+                ->get();
         }
 
         $quantity = $product->step;
@@ -310,8 +318,11 @@ class PageController extends Controller
         $lateral = Banner::active()->whereTypeId(2)->orderBy('id')->get();
         $intermedio = Banner::active()->whereTypeId(3)->orderBy('id')->get();
 
-        // Determine user's mapped bodega code
+        // Determine user's mapped bodega code (match catalog pages: MDTAT when unset)
         $bodegaCode = $this->getUserBodegaCode();
+        if (! $bodegaCode) {
+            $bodegaCode = 'MDTAT';
+        }
 
         $context = compact('product', 'related', 'quantity', 'lateral', 'intermedio', 'bodegaCode');
 
@@ -535,13 +546,13 @@ class PageController extends Controller
         $contact = [
             'address' => Setting::getByKeyWithDefault(
                 'customer_service_address',
-                'Cra. 67 #1 S-92, Guayabal, Medellín, Guayabal, Medellín, Antioquia'
+                'Cra. 67 #1 S-92, Guayabal, Medellín, Antioquia'
             ),
             'phone' => Setting::getByKeyWithDefault('customer_service_phone', '44488090'),
             'whatsapp' => Setting::getByKeyWithDefault('customer_service_whatsapp', ''),
             'whatsapp_note' => Setting::getByKeyWithDefault(
                 'customer_service_whatsapp_note',
-                'Número de WhatsApp pendiente de confirmación.'
+                ''
             ),
         ];
 

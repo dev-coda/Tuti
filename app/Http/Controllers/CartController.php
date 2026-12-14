@@ -344,12 +344,17 @@ class CartController extends Controller
         });
 
         $min_amount = Setting::where('key', 'min_amount')->value('value');
-        $fv_min_amount = Setting::fvMinimumPurchaseAmount();
+        $autonomous_min_amount = Setting::autonomousMinimumPurchaseAmount();
+        $is_autonomous_checkout = ! ($user->isStaffSeller() || $user->hasRole('admin'));
         $alertTotal = [];
 
         if ($total_cart < $min_amount) {
             $alertTotal[] = true;
         }
+
+        $alertAutonomousMin = $is_autonomous_checkout
+            && $autonomous_min_amount > 0
+            && $total_cart < $autonomous_min_amount;
 
         $targetUser = $client ?? $user;
 
@@ -417,7 +422,7 @@ class CartController extends Controller
             $suggestedOrder = $suggestedOrderMeta;
         }
 
-        $context = compact('products', 'alertVendors', 'vendorDiscountAlerts', 'zoneOptions', 'set_user', 'client', 'alertTotal', 'min_amount', 'fv_min_amount', 'total_cart', 'has_orders', 'appliedCoupon', 'couponDiscount', 'couponMessage', 'shippingMethods', 'cartRetentions', 'bonificationPreview', 'cityShippingFlags', 'isForceEnabled', 'expressVisibilityDebug', 'suggestedOrder', 'suggestedOrderEnabled');
+        $context = compact('products', 'alertVendors', 'vendorDiscountAlerts', 'zoneOptions', 'set_user', 'client', 'alertTotal', 'alertAutonomousMin', 'min_amount', 'autonomous_min_amount', 'is_autonomous_checkout', 'total_cart', 'has_orders', 'appliedCoupon', 'couponDiscount', 'couponMessage', 'shippingMethods', 'cartRetentions', 'bonificationPreview', 'cityShippingFlags', 'isForceEnabled', 'expressVisibilityDebug', 'suggestedOrder', 'suggestedOrderEnabled');
 
         return view('pages.cart', $context);
     }
@@ -1806,14 +1811,14 @@ class CartController extends Controller
 
             $finalTotal = $total;
 
-            if ($delivery_method === Order::DELIVERY_METHOD_EXPRESS) {
-                $fvMin = Setting::fvMinimumPurchaseAmount();
-                if ($fvMin > 0 && (float) $finalTotal < $fvMin) {
+            if ($seller_id === null) {
+                $autonomousMin = Setting::autonomousMinimumPurchaseAmount();
+                if ($autonomousMin > 0 && (float) $finalTotal < $autonomousMin) {
                     DB::rollBack();
 
                     return back()->with(
                         'error',
-                        'El mínimo de compra para Entrega Especial (FV) es $'.number_format($fvMin, 0, ',', '.').'. Ajusta el carrito o elige Entrega Standard.'
+                        'El mínimo de compra para pedidos autónomos es $'.number_format($autonomousMin, 0, ',', '.').'. Ajusta el carrito para continuar.'
                     );
                 }
             }

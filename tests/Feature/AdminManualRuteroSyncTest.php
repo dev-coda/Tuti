@@ -322,3 +322,132 @@ it('treats nil ListRuteros as not-found without crashing', function () {
         ->assertRedirect()
         ->assertSessionHas('error', 'No se encontró rutero en Dynamics para este documento.');
 });
+
+it('allows admin to sync client data from a draft order and transmit it', function () {
+    Bus::fake([ProcessOrderAsync::class]);
+
+    Http::fake([
+        'https://dynamics.test*' => Http::response(fakeGetRuterosSoap([
+            [
+                'code' => 'CUST-ORDER-SYNC-1',
+                'zone' => '933',
+                'route' => '4321',
+                'day' => 'MIERCOLES',
+                'address' => 'Calle Pedido Borrador',
+                'name' => 'Cliente Pedido Sync',
+            ],
+        ])),
+    ]);
+
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
+
+    $client = User::factory()->create([
+        'document' => '700111222',
+        'client_status' => User::CLIENT_STATUS_PENDIENTE,
+        'status_id' => User::PENDING,
+    ]);
+
+    $zone = Zone::create([
+        'user_id' => $client->id,
+        'route' => '4321',
+        'zone' => '933',
+        'day' => 'MIERCOLES',
+        'address' => 'Calle Pedido Borrador',
+        'code' => null,
+    ]);
+
+    $tax = Tax::create(['name' => 'IVA-ORD-'.uniqid(), 'tax' => 0]);
+    $vendor = Vendor::create([
+        'name' => 'V-ORD-'.uniqid(),
+        'slug' => 'v-ord-'.uniqid(),
+        'minimum_purchase' => 0,
+        'active' => 1,
+    ]);
+    $brand = Brand::create([
+        'name' => 'B-ORD-'.uniqid(),
+        'slug' => 'b-ord-'.uniqid(),
+        'vendor_id' => $vendor->id,
+    ]);
+    $product = Product::create([
+        'name' => 'Product Order Sync',
+        'description' => 'd',
+        'short_description' => 'd',
+        'sku' => 'SKU-ORD-'.strtoupper(substr(uniqid(), -6)),
+        'slug' => 'p-ord-'.uniqid(),
+        'active' => 1,
+        'price' => 10_000,
+        'delivery_days' => 1,
+        'discount' => 0,
+        'quantity_min' => 1,
+        'quantity_max' => 100,
+        'step' => 1,
+        'tax_id' => $tax->id,
+        'brand_id' => $brand->id,
+        'package_quantity' => 1,
+    ]);
+
+    $order = Order::create([
+        'user_id' => $client->id,
+        'total' => 10000,
+        'discount' => 0,
+        'status_id' => Order::STATUS_DRAFT,
+        'zone_id' => $zone->id,
+        'zone_snapshot' => [
+            'id' => $zone->id,
+            'code' => null,
+            'route' => $zone->route,
+            'zone' => $zone->zone,
+            'day' => $zone->day,
+            'address' => $zone->address,
+        ],
+        'delivery_method' => Order::DELIVERY_METHOD_TRONEX,
+        'shipping_provider' => Order::SHIPPING_PROVIDER_TRONEX,
+    ]);
+
+    OrderProduct::create([
+        'order_id' => $order->id,
+        'product_id' => $product->id,
+        'quantity' => 1,
+        'price' => 10_000,
+        'discount' => 0,
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('orders.sync-client', $order))
+        ->assertRedirect()
+        ->assertSessionHas('success');
+
+    $client->refresh();
+    $order->refresh();
+
+    expect($client->client_status)->toBe(User::CLIENT_STATUS_CLIENTE)
+        ->and($order->status_id)->toBe(Order::STATUS_PENDING);
+
+    Bus::assertDispatched(ProcessOrderAsync::class);
+});
+
+it('rejects sync-client when the order is not a draft', function () {
+    $admin = User::factory()->create();
+    $admin->assignRole('admin');
+
+    $client = User::factory()->create([
+        'document' => '700333444',
+        'client_status' => User::CLIENT_STATUS_CLIENTE,
+        'status_id' => User::ACTIVE,
+    ]);
+
+    $order = Order::create([
+        'user_id' => $client->id,
+        'total' => 10000,
+        'discount' => 0,
+        'status_id' => Order::STATUS_PENDING,
+        'delivery_method' => Order::DELIVERY_METHOD_TRONEX,
+        'shipping_provider' => Order::SHIPPING_PROVIDER_TRONEX,
+    ]);
+
+    $this->actingAs($admin)
+        ->post(route('orders.sync-client', $order))
+        ->assertRedirect()
+        ->assertSessionHas('error', 'Solo aplica a pedidos en borrador.');
+});

@@ -16,10 +16,10 @@ class CustomerServiceContactController extends Controller
     ];
 
     private const DEFAULTS = [
-        'customer_service_address' => 'Cra. 67 #1 S-92, Guayabal, Medellín, Guayabal, Medellín, Antioquia',
+        'customer_service_address' => 'Cra. 67 #1 S-92, Guayabal, Medellín, Antioquia',
         'customer_service_phone' => '44488090',
         'customer_service_whatsapp' => '',
-        'customer_service_whatsapp_note' => 'Número de WhatsApp pendiente de confirmación.',
+        'customer_service_whatsapp_note' => '',
     ];
 
     public function edit()

@@ -56,7 +56,7 @@
         <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
             <div><p class="text-gray-500">Cédula o NIT</p><p class="font-medium text-gray-900">{{ $updateRequest->document ?: '-' }}</p></div>
             <div><p class="text-gray-500">Razón social</p><p class="font-medium text-gray-900">{{ $updateRequest->business_name ?: '-' }}</p></div>
-            <div><p class="text-gray-500">Nombre completo</p><p class="font-medium text-gray-900">{{ $updateRequest->name ?: '-' }}</p></div>
+            <div><p class="text-gray-500">Responsable del establecimiento</p><p class="font-medium text-gray-900">{{ $updateRequest->name ?: '-' }}</p></div>
             <div><p class="text-gray-500">Correo</p><p class="font-medium text-gray-900">{{ $updateRequest->email ?: '-' }}</p></div>
             <div><p class="text-gray-500">Teléfono</p><p class="font-medium text-gray-900">{{ $updateRequest->phone ?: '-' }}</p></div>
             <div><p class="text-gray-500">Celular</p><p class="font-medium text-gray-900">{{ $updateRequest->mobile_phone ?: '-' }}</p></div>

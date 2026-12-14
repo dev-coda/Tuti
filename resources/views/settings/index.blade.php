@@ -210,24 +210,39 @@
                     </p>
                 </div>
                 <div>
-                    <label for="fv_min_amount" class="block text-sm font-medium text-gray-900 mb-1">
-                        Mínimo de compra para pedidos FV / Entrega Especial (COP)
+                    <button type="submit" class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
+                        Guardar entrega express
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <!-- Autonomous order minimum -->
+    <div class="col-span-full mb-6">
+        <div class="bg-white border border-gray-200 rounded-lg shadow-sm p-6">
+            <h3 class="text-lg font-medium text-gray-900 mb-4">Pedidos autónomos</h3>
+            <form action="{{ route('settings.update-autonomous-min-amount') }}" method="POST" class="space-y-4">
+                @csrf
+                <div>
+                    <label for="autonomous_min_amount" class="block text-sm font-medium text-gray-900 mb-1">
+                        Mínimo de compra para pedidos autónomos (COP)
                     </label>
                     <input type="number"
-                           id="fv_min_amount"
-                           name="fv_min_amount"
+                           id="autonomous_min_amount"
+                           name="autonomous_min_amount"
                            min="0"
                            step="1"
-                           value="{{ old('fv_min_amount', \App\Models\Setting::fvMinimumPurchaseAmount()) }}"
+                           value="{{ old('autonomous_min_amount', \App\Models\Setting::autonomousMinimumPurchaseAmount()) }}"
                            class="block w-full max-w-xs rounded-md border-gray-300 shadow-sm focus:border-blue-500 focus:ring-blue-500 sm:text-sm"
                            placeholder="100000">
                     <p class="mt-1 text-xs text-gray-500">
-                        Pedidos con Entrega Especial (FV) requieren al menos este total de mercancía. Por defecto $100.000.
+                        Aplica a pedidos creados directamente por el cliente (Autónomo). Los pedidos RUTA hechos por vendedor o admin no tienen este mínimo. Por defecto $100.000.
                     </p>
                 </div>
                 <div>
                     <button type="submit" class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-blue-600 rounded-md hover:bg-blue-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-blue-500">
-                        Guardar entrega express
+                        Guardar mínimo autónomo
                     </button>
                 </div>
             </form>

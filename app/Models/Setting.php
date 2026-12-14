@@ -99,11 +99,16 @@ class Setting extends Model
     }
 
     /**
-     * Minimum merchandise total (COP) required to place an FV / Entrega Especial order.
+     * Minimum merchandise total (COP) required for autonomous (client-placed) orders.
+     * RUTA / seller-placed orders are exempt.
      */
-    public static function fvMinimumPurchaseAmount(): float
+    public static function autonomousMinimumPurchaseAmount(): float
     {
-        $v = self::getByKeyWithDefault('fv_min_amount', '100000');
+        $v = self::getByKeyWithDefault('autonomous_min_amount', null);
+        if ($v === null || $v === '') {
+            // Back-compat while fv_min_amount rows are renamed by migration.
+            $v = self::getByKeyWithDefault('fv_min_amount', '100000');
+        }
 
         return max(0.0, (float) $v);
     }

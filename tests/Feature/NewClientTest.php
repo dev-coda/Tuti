@@ -74,7 +74,7 @@ it('validates required fields on store', function () {
             'Documento', 'TipoDocumento', 'TipoPersona', 'NombreNegocio',
             'RazonSocial',
             'IdClasificacionCliente', 'Departamento', 'Ciudad',
-            'Direccion', 'Barrio', 'RutaZonaVentas',
+            'Direccion', 'Barrio', 'Movil', 'RutaZonaVentas',
             'DiaRecorrido', 'Posicion', 'Pep', 'signature', 'terms_accepted',
             'privacy_accepted', 'documents',
         ])
@@ -130,7 +130,7 @@ it('requires PrimerNombre and PrimerApellido for CC and CE documents', function 
         ->assertSessionHasErrors(['PrimerNombre', 'PrimerApellido']);
 });
 
-it('requires at least one contact number', function () {
+it('requires celular on registration', function () {
     $this->mock(NewClientService::class, function ($mock) {
         $mock->shouldNotReceive('registerClient');
     });
@@ -152,13 +152,14 @@ it('requires at least one contact number', function () {
             'DiaRecorrido' => 'LUNES',
             'Posicion' => 1,
             'Pep' => 'NO',
+            'Telefono' => '8871234',
             'Correo' => 'test@example.com',
             'signature' => 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUg',
             'terms_accepted' => '1',
             'privacy_accepted' => '1',
             'documents' => [UploadedFile::fake()->image('rut.jpg')],
         ])
-        ->assertSessionHasErrors('Telefono');
+        ->assertSessionHasErrors('Movil');
 });
 
 it('rejects more than 6 documents for juridica', function () {

@@ -105,6 +105,19 @@
     </script>
     @endif
 
+    @if(!empty($alertAutonomousMin))
+    <script>
+        window.addEventListener('DOMContentLoaded', function() {
+            setTimeout(function() {
+                const autonomousMessage = 'El mínimo de compra para pedidos autónomos es de <strong>${{currency($autonomous_min_amount)}}</strong>.';
+                if (window.showToast) {
+                    window.showToast(autonomousMessage, 'error', 8000);
+                }
+            }, 1100);
+        });
+    </script>
+    @endif
+
     @if(session('coupon_removed_message'))
     <script>
         window.addEventListener('DOMContentLoaded', function() {
@@ -505,7 +518,7 @@
             </div>
             @endif
 
-            @if($alertVendors || $alertTotal)
+            @if($alertVendors || $alertTotal || !empty($alertAutonomousMin))
                 {{-- Disabled state - show message --}}
                 <div class="text-center py-8">
                     <div class="w-16 h-16 bg-yellow-100 rounded-full flex items-center justify-center mx-auto mb-4">
@@ -514,6 +527,11 @@
                         </svg>
                     </div>
                     <p class="text-gray-600 mb-4">Revisa los mensajes de alerta para poder continuar con tu pedido.</p>
+                    @if(!empty($alertAutonomousMin))
+                        <p class="text-sm text-orange-700 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2 mb-4 inline-block">
+                            El mínimo de compra para pedidos autónomos es ${{ currency($autonomous_min_amount ?? 0) }}.
+                        </p>
+                    @endif
                     <div id="submit-order-button">
                         <submit-order-button :disabled="true"></submit-order-button>
                     </div>
@@ -595,11 +613,6 @@
                                     <span class="min-w-0 flex-1">
                                         <span class="delivery-title block text-base font-bold leading-tight text-gray-800">{{ $displayName }}</span>
                                         <span class="delivery-subtitle mt-1 block text-sm leading-snug text-gray-500">{{ $displayDescription }}</span>
-                                        @if($isExpress && ($fv_min_amount ?? 0) > 0)
-                                            <span class="mt-1 block text-xs text-orange-700" data-fv-min-hint>
-                                                Compra mínima FV: ${{ currency($fv_min_amount) }}
-                                            </span>
-                                        @endif
                                         @if($isExpress && $expressFreeShippingEnabled && $expressFreeShippingMin > 0)
                                             <span class="mt-1 block text-xs text-green-700">
                                                 Envío gratis desde ${{ number_format($expressFreeShippingMin, 0, ',', '.') }}
@@ -646,9 +659,6 @@
                         @endif
                         <input type="hidden" name="delivery_method" id="delivery_method" value="{{ $shippingMethods->first()->code ?? 'tronex' }}">
                         <input type="hidden" name="shipping_quote_amount" id="shipping_quote_amount" value="0">
-                        <p id="fv-min-cart-alert" class="mt-3 text-sm text-orange-700 bg-orange-50 border border-orange-200 rounded-lg px-3 py-2 hidden">
-                            El mínimo de compra para Entrega Especial (FV) es ${{ currency($fv_min_amount ?? 0) }}. Ajusta el carrito o elige Entrega Standard.
-                        </p>
                     </div>
                     @else
                     <div class="p-4 bg-red-50 border border-red-200 rounded-lg">
@@ -1419,28 +1429,6 @@
             
             fetchDeliveryDate(method);
             fetchShippingQuote(method);
-            refreshFvMinimumHint(method);
-        }
-
-        const fvMinAmount = Number(@json((float) ($fv_min_amount ?? 0)));
-        const cartMerchandiseTotal = Number(@json((float) ($total_cart ?? 0)));
-        let fvMinWarned = false;
-
-        function refreshFvMinimumHint(method) {
-            const hint = document.getElementById('fv-min-cart-alert');
-            if (!hint) {
-                return;
-            }
-            const below = method === 'express' && fvMinAmount > 0 && cartMerchandiseTotal < fvMinAmount;
-            hint.classList.toggle('hidden', !below);
-            if (below && !fvMinWarned && window.showToast) {
-                fvMinWarned = true;
-                window.showToast(
-                    'El mínimo de compra para Entrega Especial (FV) es de <strong>$' + fvMinAmount.toLocaleString('es-CO') + '</strong>.',
-                    'error',
-                    8000
-                );
-            }
         }
         
         function fetchDeliveryDate(method) {
@@ -1562,22 +1550,6 @@
             });
         });
 
-        const checkoutForm = deliveryMethodInput ? deliveryMethodInput.closest('form') : null;
-        checkoutForm?.addEventListener('submit', function (event) {
-            const method = deliveryMethodInput ? deliveryMethodInput.value : '';
-            if (method === 'express' && fvMinAmount > 0 && cartMerchandiseTotal < fvMinAmount) {
-                event.preventDefault();
-                refreshFvMinimumHint('express');
-                if (window.showToast) {
-                    window.showToast(
-                        'El mínimo de compra para Entrega Especial (FV) es de <strong>$' + fvMinAmount.toLocaleString('es-CO') + '</strong>.',
-                        'error',
-                        8000
-                    );
-                }
-            }
-        });
-        
         if (zoneSelect) {
             zoneSelect.addEventListener('change', function() {
                 syncCheckoutSucursalCode();

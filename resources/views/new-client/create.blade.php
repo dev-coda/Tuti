@@ -112,45 +112,6 @@
         </div>
         @endif
 
-        {{-- Commercial Establishment Data --}}
-        <div class="bg-white border border-gray-200 rounded-xl p-6 mb-6">
-            <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
-                <svg class="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
-                Datos establecimiento comercial
-            </h2>
-            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div>
-                    <label for="RazonSocial" class="block text-sm font-medium text-gray-700 mb-1">Razón social *</label>
-                    <input type="text" name="RazonSocial" id="RazonSocial" value="{{ $pref('RazonSocial') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" maxlength="100" required>
-                    @error('RazonSocial') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="NombreNegocio" class="block text-sm font-medium text-gray-700 mb-1">Nombre del negocio *</label>
-                    <input type="text" name="NombreNegocio" id="NombreNegocio" value="{{ $pref('NombreNegocio') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" maxlength="100" required>
-                    @error('NombreNegocio') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="IdClasificacionCliente" class="block text-sm font-medium text-gray-700 mb-1">Clasificación del cliente *</label>
-                    <select name="IdClasificacionCliente" id="IdClasificacionCliente" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" required>
-                        <option value="">Seleccione...</option>
-                        @foreach($clasificacionOptions as $id => $label)
-                        <option value="{{ $id }}" {{ old('IdClasificacionCliente') == $id ? 'selected' : '' }}>{{ $label }}</option>
-                        @endforeach
-                    </select>
-                    @error('IdClasificacionCliente') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="Pep" class="block text-sm font-medium text-gray-700 mb-1">Persona expuesta políticamente (PEP) *</label>
-                    <select name="Pep" id="Pep" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" required>
-                        <option value="">Seleccione...</option>
-                        <option value="SI" {{ old('Pep') === 'SI' ? 'selected' : '' }}>Sí</option>
-                        <option value="NO" {{ old('Pep') === 'NO' ? 'selected' : '' }}>No</option>
-                    </select>
-                    @error('Pep') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-            </div>
-        </div>
-
         {{-- Document Information --}}
         <div class="bg-white border border-gray-200 rounded-xl p-6 mb-6">
             <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
@@ -202,11 +163,50 @@
             </div>
         </div>
 
-        {{-- Commercial Contact --}}
+        {{-- Commercial Establishment Data --}}
+        <div class="bg-white border border-gray-200 rounded-xl p-6 mb-6">
+            <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
+                <svg class="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 21V5a2 2 0 00-2-2H7a2 2 0 00-2 2v16m14 0h2m-2 0h-5m-9 0H3m2 0h5M9 7h1m-1 4h1m4-4h1m-1 4h1m-5 10v-5a1 1 0 011-1h2a1 1 0 011 1v5m-4 0h4"></path></svg>
+                Datos establecimiento comercial
+            </h2>
+            <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <div>
+                    <label for="RazonSocial" class="block text-sm font-medium text-gray-700 mb-1">Razón social *</label>
+                    <input type="text" name="RazonSocial" id="RazonSocial" value="{{ $pref('RazonSocial') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" maxlength="100" required>
+                    @error('RazonSocial') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="NombreNegocio" class="block text-sm font-medium text-gray-700 mb-1">Nombre del negocio *</label>
+                    <input type="text" name="NombreNegocio" id="NombreNegocio" value="{{ $pref('NombreNegocio') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" maxlength="100" required>
+                    @error('NombreNegocio') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="IdClasificacionCliente" class="block text-sm font-medium text-gray-700 mb-1">Clasificación del cliente *</label>
+                    <select name="IdClasificacionCliente" id="IdClasificacionCliente" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" required>
+                        <option value="">Seleccione...</option>
+                        @foreach($clasificacionOptions as $id => $label)
+                        <option value="{{ $id }}" {{ old('IdClasificacionCliente') == $id ? 'selected' : '' }}>{{ $label }}</option>
+                        @endforeach
+                    </select>
+                    @error('IdClasificacionCliente') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+                <div>
+                    <label for="Pep" class="block text-sm font-medium text-gray-700 mb-1">Persona expuesta políticamente (PEP) *</label>
+                    <select name="Pep" id="Pep" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" required>
+                        <option value="">Seleccione...</option>
+                        <option value="SI" {{ old('Pep') === 'SI' ? 'selected' : '' }}>Sí</option>
+                        <option value="NO" {{ old('Pep') === 'NO' ? 'selected' : '' }}>No</option>
+                    </select>
+                    @error('Pep') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
+            </div>
+        </div>
+
+        {{-- Establishment responsible --}}
         <div class="bg-white border border-gray-200 rounded-xl p-6 mb-6">
             <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
                 <svg class="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M16 7a4 4 0 11-8 0 4 4 0 018 0zM12 14a7 7 0 00-7 7h14a7 7 0 00-7-7z"></path></svg>
-                Contacto comercial (responsable del establecimiento)
+                Responsable de establecimiento
             </h2>
             <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div>
@@ -269,23 +269,22 @@
             </div>
         </div>
 
-        {{-- Contact --}}
+        {{-- Contact data --}}
         <div class="bg-white border border-gray-200 rounded-xl p-6 mb-6">
             <h2 class="text-lg font-semibold text-gray-800 mb-4 flex items-center gap-2">
                 <svg class="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M3 5a2 2 0 012-2h3.28a1 1 0 01.948.684l1.498 4.493a1 1 0 01-.502 1.21l-2.257 1.13a11.042 11.042 0 005.516 5.516l1.13-2.257a1 1 0 011.21-.502l4.493 1.498a1 1 0 01.684.949V19a2 2 0 01-2 2h-1C9.716 21 3 14.284 3 6V5z"></path></svg>
-                Contacto
+                Datos de contacto
             </h2>
-            <p class="text-sm text-gray-500 mb-3">Al menos uno de los tres números es obligatorio.</p>
             <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <div>
+                    <label for="Movil" class="block text-sm font-medium text-gray-700 mb-1">Celular (10 dígitos) *</label>
+                    <input type="text" name="Movil" id="Movil" value="{{ $pref('Movil') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" maxlength="10" pattern="\d{10}" placeholder="3101234567" required>
+                    @error('Movil') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
+                </div>
                 <div>
                     <label for="Telefono" class="block text-sm font-medium text-gray-700 mb-1">Teléfono (7 dígitos)</label>
                     <input type="text" name="Telefono" id="Telefono" value="{{ $pref('Telefono') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" maxlength="7" pattern="\d{7}" placeholder="8871234">
                     @error('Telefono') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
-                </div>
-                <div>
-                    <label for="Movil" class="block text-sm font-medium text-gray-700 mb-1">Móvil (10 dígitos)</label>
-                    <input type="text" name="Movil" id="Movil" value="{{ $pref('Movil') }}" class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-orange-500 focus:border-orange-500" maxlength="10" pattern="\d{10}" placeholder="3101234567">
-                    @error('Movil') <p class="text-red-500 text-xs mt-1">{{ $message }}</p> @enderror
                 </div>
                 <div>
                     <label for="Whatsapp" class="block text-sm font-medium text-gray-700 mb-1">WhatsApp (10 dígitos)</label>

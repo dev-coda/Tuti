@@ -237,30 +237,47 @@ class SyncProductInventory implements ShouldQueue
 
                 foreach ($aggregatedBySku as $sku => $totals) {
                     $normalizedSku = $this->normalizeSku($sku);
-                    // Find ALL simple products with this SKU. Variable parent SKUs are placeholders
-                    // and must not create parent-level inventory rows.
+                    // Simple products always sync to a null variation_item_id row.
+                    // Variable parents with per-option SKUs are placeholders and stay skipped.
+                    // Variable parents with NO variation SKUs share one pool from the parent SKU.
                     $products = Product::query()
                         ->matchingSku($sku)
                         ->whereNull('variation_id')
                         ->whereDoesntHave('items')
                         ->get();
 
-                    $variableParentProducts = Product::query()
+                    $sharedPoolParents = Product::query()
                         ->matchingSku($sku)
                         ->where(function ($query) {
                             $query->whereNotNull('variation_id')
                                 ->orWhereHas('items');
                         })
+                        ->whereDoesntHave('items', function ($query) {
+                            $query->whereNotNull('product_item_variation.sku')
+                                ->where('product_item_variation.sku', '!=', '');
+                        })
                         ->get();
-                    if ($variableParentProducts->isNotEmpty()) {
-                        $skippedVariableParentSkus[$normalizedSku] = $variableParentProducts
+
+                    $dummyVariableParents = Product::query()
+                        ->matchingSku($sku)
+                        ->where(function ($query) {
+                            $query->whereNotNull('variation_id')
+                                ->orWhereHas('items');
+                        })
+                        ->whereHas('items', function ($query) {
+                            $query->whereNotNull('product_item_variation.sku')
+                                ->where('product_item_variation.sku', '!=', '');
+                        })
+                        ->get();
+                    if ($dummyVariableParents->isNotEmpty()) {
+                        $skippedVariableParentSkus[$normalizedSku] = $dummyVariableParents
                             ->pluck('id')
                             ->map(fn ($id) => (int) $id)
                             ->all();
                     }
 
                     // Update inventory for each product with the same SKU
-                    foreach ($products as $product) {
+                    foreach ($products->merge($sharedPoolParents) as $product) {
                         ProductInventory::updateOrCreate([
                             'product_id' => $product->id,
                             'variation_item_id' => null,
@@ -338,14 +355,39 @@ class SyncProductInventory implements ShouldQueue
                     ->whereDoesntHave('items')
                     ->get();
 
-                $removedVariableParentInventoryRows = ProductInventory::query()
-                    ->where('bodega_code', $bodega)
-                    ->whereNull('variation_item_id')
-                    ->whereHas('product', function ($query) {
-                        $query->whereNotNull('variation_id')
-                            ->orWhereHas('items');
-                    })
-                    ->delete();
+                // Only purge parent-level (null variation) rows when the product has at
+                // least one variation pivot SKU — those products use per-option inventory.
+                // Shared-pool parents (no variation SKUs) keep the null row for PDP/cart.
+                $parentIdsWithConfiguredVariationSkus = DB::table('product_item_variation')
+                    ->whereNotNull('sku')
+                    ->where('sku', '!=', '')
+                    ->distinct()
+                    ->pluck('product_id')
+                    ->map(fn ($id) => (int) $id)
+                    ->all();
+
+                if (Schema::hasTable('product_variations')) {
+                    $legacyParentIds = DB::table('product_variations')
+                        ->whereNotNull('sku')
+                        ->where('sku', '!=', '')
+                        ->distinct()
+                        ->pluck('product_id')
+                        ->map(fn ($id) => (int) $id)
+                        ->all();
+                    $parentIdsWithConfiguredVariationSkus = array_values(array_unique(array_merge(
+                        $parentIdsWithConfiguredVariationSkus,
+                        $legacyParentIds
+                    )));
+                }
+
+                $removedVariableParentInventoryRows = 0;
+                if ($parentIdsWithConfiguredVariationSkus !== []) {
+                    $removedVariableParentInventoryRows = ProductInventory::query()
+                        ->where('bodega_code', $bodega)
+                        ->whereNull('variation_item_id')
+                        ->whereIn('product_id', $parentIdsWithConfiguredVariationSkus)
+                        ->delete();
+                }
 
                 $setToZeroCount = 0;
                 foreach ($managedProducts as $product) {

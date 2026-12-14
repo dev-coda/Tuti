@@ -1,8 +1,11 @@
 <?php
 
+use App\Models\Category;
+use App\Models\Label;
 use App\Models\Product;
 use App\Models\ProductInventory;
 use App\Models\Setting;
+use App\Models\Tag;
 use App\Models\User;
 use App\Models\Variation;
 use App\Models\VariationItem;
@@ -128,4 +131,87 @@ it('shows variation stock inside the admin product variations table', function (
         ->assertSee('Disp: 12')
         ->assertSee('Fis: 12')
         ->assertSee('Sin SKU para sincronizar');
+});
+
+it('shows categories, promotional tags, and labels on the variation product page', function () {
+    $user = User::factory()->create();
+    configureVariationInventoryDisplay($user);
+    $data = variableProductWithVariationStock();
+
+    $category = Category::create([
+        'name' => 'Categoria PDP Variacion',
+        'slug' => 'categoria-pdp-variacion',
+        'active' => true,
+    ]);
+    $data['parent']->categories()->attach($category->id);
+
+    $tag = Tag::create([
+        'content' => 'Ultimas Unidades PDP',
+        'priority' => 5,
+        'enabled' => true,
+    ]);
+    $tag->products()->sync([$data['parent']->id]);
+
+    $label = Label::create([
+        'name' => 'Etiqueta Destacada',
+        'slug' => 'etiqueta-destacada-pdp',
+        'active' => true,
+    ]);
+    $data['parent']->labels()->attach($label->id);
+
+    actingAs($user)
+        ->get(route('product', $data['parent']->slug))
+        ->assertOk()
+        ->assertSee('Categoria PDP Variacion')
+        ->assertSee(route('category', $category->slug), false)
+        ->assertSee('Ultimas Unidades PDP')
+        ->assertSee('data-testid="pdp-tags"', false)
+        ->assertSee('Etiqueta Destacada')
+        ->assertSee(route('label', $label->slug), false)
+        ->assertSee('data-testid="pdp-brand-categories"', false);
+});
+
+it('shows product page availability from shared parent pool when variations have no SKU', function () {
+    $user = User::factory()->create();
+    configureVariationInventoryDisplay($user);
+
+    $variation = Variation::create(['name' => 'Presentacion compartida']);
+    $unit = VariationItem::create(['name' => 'Unidad', 'variation_id' => $variation->id]);
+    $box = VariationItem::create(['name' => 'Caja', 'variation_id' => $variation->id]);
+
+    $parent = Product::factory()
+        ->for(BrandFactory::new())
+        ->state([
+            'name' => 'Shared Pool Parent',
+            'slug' => 'shared-pool-parent',
+            'sku' => 'SHARED-POOL-SKU',
+            'variation_id' => $variation->id,
+            'safety_stock' => 0,
+            'inventory_opt_out' => false,
+        ])
+        ->create();
+
+    $parent->items()->sync([
+        $unit->id => ['price' => 1000, 'enabled' => 1, 'sku' => ''],
+        $box->id => ['price' => 1000, 'enabled' => 1, 'sku' => ''],
+    ]);
+
+    ProductInventory::create([
+        'product_id' => $parent->id,
+        'bodega_code' => 'BOD-VAR',
+        'available' => 18,
+        'physical' => 18,
+        'reserved' => 0,
+    ]);
+
+    actingAs($user)
+        ->get(route('product', $parent->slug))
+        ->assertOk()
+        ->assertSee('13 unidades')
+        ->assertSee('id="pdp-stock-available" class="text-sm text-gray-600 "', false)
+        ->assertSee('data-orderable-stock="13"', false);
+
+    expect($parent->fresh(['items'])->getOrderableStockForBodega('BOD-VAR', $unit->id))->toBe(13)
+        ->and($parent->fresh(['items'])->getOrderableStockForBodega('BOD-VAR', $box->id))->toBe(13)
+        ->and($parent->fresh(['items'])->getOrderableStockForBodega('BOD-VAR'))->toBe(13);
 });

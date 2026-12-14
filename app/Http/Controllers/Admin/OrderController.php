@@ -11,6 +11,7 @@ use App\Models\ExportFile;
 use App\Models\Order;
 use App\Models\User;
 use App\Repositories\OrderRepository;
+use App\Services\DraftOrderReconciliationService;
 use App\Support\QueueConnection;
 use Illuminate\Http\Request;
 use Maatwebsite\Excel\Facades\Excel;
@@ -319,6 +320,37 @@ class OrderController extends Controller
         } else {
             return redirect()->back()->with('error', $result['message']);
         }
+    }
+
+    /**
+     * Refetch Dynamics rutero/client data for a draft order and attempt transmission.
+     *
+     * Drafts are blocked until the client has a valid CustRuteroID; this re-queries
+     * getRuteros, promotes the client when possible, then queues eligible drafts.
+     */
+    public function syncClientForDraft(Order $order, DraftOrderReconciliationService $reconciliationService)
+    {
+        if ($order->status_id !== Order::STATUS_DRAFT) {
+            return redirect()->back()->with('error', 'Solo aplica a pedidos en borrador.');
+        }
+
+        $user = $order->user;
+        if (! $user) {
+            return redirect()->back()->with('error', 'El pedido no tiene cliente asociado.');
+        }
+
+        if ($user->roles()->exists()) {
+            return redirect()->back()->with('error', 'Solo aplica a clientes, no a usuarios administrativos o vendedores.');
+        }
+
+        $result = $reconciliationService->syncUserFromRutero($user, true, true);
+
+        $order->refresh();
+
+        return redirect()->back()->with(
+            $result['success'] ? 'success' : 'error',
+            $result['message']
+        );
     }
 
     /**

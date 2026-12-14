@@ -131,7 +131,7 @@ class ClientDataUpdateController extends Controller
             'document' => ['required', 'string', 'max:20'],
             'email' => $emailRules,
             'phone' => ['nullable', 'string', 'max:30'],
-            'mobile_phone' => ['nullable', 'string', 'max:30'],
+            'mobile_phone' => ['required', 'string', 'max:30'],
             'whatsapp' => ['nullable', 'string', 'max:30'],
             'address' => ['required', 'string', 'max:255'],
             'city_name' => ['nullable', 'string', 'max:255'],

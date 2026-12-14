@@ -22,26 +22,18 @@
 
 
 
-<body class="antialiased">
+<body class="min-h-screen antialiased bg-gray-50 dark:bg-gray-900">
 
     @include('elements.admin.header')
-    <div class="flex overflow-hidden bg-gray-50 dark:bg-gray-900">
+    @include('elements.admin.aside')
 
-        @include('elements.admin.aside')
-
-        <div id="main-content" class="relative h-screen w-full overflow-y-auto  lg:ml-64">
-            <main class="pt-[4.5rem]">
-               
-                <x-alert />
-               
-         
-                @yield('content')
-                     
-            </main>
-            @include('elements.admin.footer')
-
-        </div>
-
+    {{-- Document scroll (not nested h-screen overflow) so mobile/responsive always reaches content below the fold --}}
+    <div id="main-content" class="relative w-full min-h-screen pt-[4.5rem] lg:ml-64">
+        <main class="pb-8">
+            <x-alert />
+            @yield('content')
+        </main>
+        @include('elements.admin.footer')
     </div>
   
     <script src="{{ asset('js/jquery.js') }}"></script>

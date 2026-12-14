@@ -115,6 +115,7 @@ it('stores zone and route from getRutero even if the request tries to override t
         ->post(route('client-data-updates.store', $zone), [
             'document' => '901234567',
             'name' => 'Cliente Actualizado',
+            'mobile_phone' => '3001111111',
             'address' => 'Calle 20',
             'zone_code' => '999',
             'route' => 'R999',
@@ -167,7 +168,10 @@ it('shows the seller edit form prefilled with client data and rutero zone route'
 });
 
 it('includes only changed fields in the update notification email', function () {
-    $client = User::factory()->create(['document' => '901234567']);
+    $client = User::factory()->create([
+        'document' => '901234567',
+        'account_num' => 'TAT-99887',
+    ]);
     $seller = User::factory()->create(['name' => 'Vendedor Uno', 'email' => 'vendedor@example.com']);
 
     $zone = Zone::create([
@@ -210,6 +214,7 @@ it('includes only changed fields in the update notification email', function () 
     $html = view('emails.client-data-update', ['updateRequest' => $updateRequest])->render();
 
     expect($html)->toContain('Datos actualizados')
+        ->toContain('CODIGO DE CLIENTE TAT:</strong> TAT-99887')
         ->toContain('CustRuteroID:</strong> CR-88421')
         ->toContain('nuevo@example.com')
         ->toContain('viejo@example.com')

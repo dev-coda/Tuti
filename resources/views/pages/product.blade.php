@@ -214,7 +214,7 @@
                         ->values()
                         ->all();
                 @endphp
-                <!-- Main Image Card -->
+                <!-- Main Image Card (promo tags live next to the title to avoid duplicate badges) -->
                 <div class="w-full mb-4 relative bg-white rounded-2xl border border-gray-200 p-4">
                     @if($product->images->first())
                     <img id="mainProductImage" src="{{asset('storage/'.$product->images->first()->path)}}" alt="{{ $product->name }}" class="w-full h-full object-contain aspect-square">
@@ -225,7 +225,6 @@
                         </svg>
                     </div>
                     @endif
-                    <x-product-tag :product="$product" />
                 </div>
 
                 <!-- Thumbnails -->
@@ -251,21 +250,56 @@
 
             @php
                 $detailTags = $product->getActiveTags();
+                $detailCategories = $product->categories;
+                $detailLabels = $product->labels;
             @endphp
-            @if(!empty($detailTags))
-                <div class="flex flex-wrap gap-2 mt-2">
-                    @foreach($detailTags as $tag)
-                        <span class="inline-flex items-center px-2 py-1 text-xs font-semibold text-white rounded
-                            {{ $tag['type'] === 'auto_nuevo' ? 'bg-green-600' : ($tag['type'] === 'auto_descuento' ? 'bg-red-600' : 'bg-orange-600') }}">
-                            {{ $tag['content'] }}
-                        </span>
+
+            <!-- Brand & Categories: context before badges/price -->
+            <div class="mt-2" data-testid="pdp-brand-categories">
+                @if($product->brand)
+                <p class="text-slate-600 font-medium">
+                    <a href="{{ route('brand', $product->brand->slug) }}" class="hover:text-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-1 rounded-sm">{{ $product->brand->name }}</a>
+                </p>
+                @endif
+                @if($detailCategories->isNotEmpty())
+                <p class="text-slate-500 text-sm mt-0.5 leading-relaxed">
+                    @foreach($detailCategories as $category)
+                        <a href="{{ route('category', $category->slug) }}" class="hover:text-orange-500 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-1 rounded-sm">{{ $category->name }}</a>@unless($loop->last)<span class="text-slate-300 mx-1" aria-hidden="true">·</span>@endunless
                     @endforeach
+                </p>
+                @endif
+            </div>
+
+            @if(!empty($detailTags) || $detailLabels->isNotEmpty())
+                <div class="flex flex-wrap items-center gap-2 mt-3">
+                    @if(!empty($detailTags))
+                        <div class="flex flex-wrap gap-2" data-testid="pdp-tags">
+                            @foreach($detailTags as $tag)
+                                <span class="inline-flex items-center px-2 py-1 text-xs font-semibold text-white rounded
+                                    {{ $tag['type'] === 'auto_nuevo' ? 'bg-green-600' : ($tag['type'] === 'auto_descuento' ? 'bg-red-600' : 'bg-orange-600') }}">
+                                    {{ $tag['content'] }}
+                                </span>
+                            @endforeach
+                        </div>
+                    @endif
+                    @if($detailLabels->isNotEmpty())
+                        <div class="flex flex-wrap gap-2" data-testid="pdp-labels">
+                            @foreach($detailLabels as $label)
+                                <a
+                                    href="{{ route('label', $label->slug) }}"
+                                    class="inline-flex items-center px-2 py-1 text-xs font-medium text-slate-600 rounded border border-slate-200 bg-slate-50 hover:border-orange-300 hover:text-orange-600 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-1"
+                                >
+                                    {{ $label->name }}
+                                </a>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
             @endif
             
             <!-- SKU -->
             @if($product->sku)
-            <p class="text-slate-400 text-sm mt-1">{{$product->sku}}</p>
+            <p class="text-slate-400 text-sm mt-2">{{$product->sku}}</p>
             @endif
 
             <!-- Inventory Status -->
@@ -273,18 +307,16 @@
                 $inventoryEnabled = \App\Models\Setting::getByKey('inventory_enabled');
                 $showInventory = ($inventoryEnabled === '1' || $inventoryEnabled === 1 || $inventoryEnabled === true);
                 $isManaged = $product->isInventoryManaged();
-                $displayBodegaCode = auth()->check() ? ($bodegaCode ?? null) : 'MDTAT';
+                $displayBodegaCode = $bodegaCode ?? 'MDTAT';
                 $preferredVariationItemId = $product->preferredVariationItemIdForBodega($displayBodegaCode);
                 // Use orderable stock (available - safety) for client-facing display
-                $orderableStock = auth()->check()
-                    ? $product->getOrderableStockForBodega($bodegaCode ?? null, $preferredVariationItemId)
-                    : $product->getOrderableStockForBodega('MDTAT', $preferredVariationItemId);
+                $orderableStock = $product->getOrderableStockForBodega($displayBodegaCode, $preferredVariationItemId);
             @endphp
             
             @if($showInventory && $isManaged)
                 @guest
                     <p class="text-xs text-gray-500 mt-2">
-                        <a href="{{ route('form') }}" class="hover:underline">Registrate para conocer disponibilidad</a>
+                        <a href="{{ route('form') }}" class="hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-orange-400 focus-visible:ring-offset-1 rounded-sm">Registrate para conocer disponibilidad</a>
                     </p>
                 @else
                     <div class="mt-2">
@@ -294,7 +326,7 @@
                                 {{ number_format($orderableStock) }} unidades
                             </span>
                         </p>
-                        <span id="pdp-stock-low" class="inline-flex items-center text-xs px-2 py-1 rounded-full bg-orange-100 text-orange-700 mt-1 w-fit {{ ($orderableStock > 0 && $orderableStock < 10) ? '' : 'hidden' }}">últimas unidades disponibles</span>
+                        <span id="pdp-stock-low" class="inline-flex items-center text-xs px-2 py-1 rounded bg-orange-100 text-orange-700 mt-1 w-fit {{ ($orderableStock > 0 && $orderableStock < 10) ? '' : 'hidden' }}">últimas unidades disponibles</span>
                         <p id="pdp-stock-unavailable" class="text-sm text-orange-500 {{ $orderableStock > 0 ? 'hidden' : '' }}">Producto no disponible para tu ubicación</p>
                     </div>
                 @endguest
@@ -327,16 +359,6 @@
                 <p id="pdp-per-item-wrap" class="text-gray-500 text-sm mt-1">(Und. x) $<span id="pdp-per-item-val">{{ currency($displayFinal['perItemPrice']) }}</span></p>
                 @endif
             </div>
-
-            <!-- Brand & Category -->
-            <div class="mt-2">
-                @if($product->brand)
-                <p class="text-slate-600 font-medium">{{$product->brand->name}}</p>
-                @endif
-                @if($product->category)
-                <p class="text-slate-500 text-sm">{{$product->category->name}}</p>
-                @endif
-            </div>
         </div>
 
         <!-- Variation Selector -->
@@ -347,9 +369,7 @@
                 @foreach ($product->items->where('pivot.enabled', 1) as $item)
                 @php
                     $fpVar = $product->getFinalPriceForUser(false, null, $item->id);
-                    $itemOrderableStock = auth()->check()
-                        ? $product->getOrderableStockForBodega($bodegaCode ?? null, (int) $item->id)
-                        : $product->getOrderableStockForBodega('MDTAT', (int) $item->id);
+                    $itemOrderableStock = $product->getOrderableStockForBodega($displayBodegaCode, (int) $item->id);
                 @endphp
                 <option
                     value="{{ $item->pivot->variation_item_id }}"

@@ -101,8 +101,8 @@ class ClientDataUpdateRequest extends Model
 
     public const FIELD_LABELS = [
         'document' => 'Cédula o NIT',
-        'name' => 'Razón social / nombre',
-        'business_name' => 'Nombre del negocio',
+        'name' => 'Responsable del establecimiento',
+        'business_name' => 'Razón social',
         'email' => 'Correo',
         'phone' => 'Teléfono',
         'mobile_phone' => 'Celular',
