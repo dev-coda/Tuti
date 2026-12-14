@@ -240,7 +240,8 @@ class NewClientController extends Controller
 
     /**
      * Cédula, cédula de extranjería and PPT are always persona natural.
-     * NIT is persona jurídica unless the seller explicitly chose persona natural.
+     * NIT keeps the explicit TipPersona choice (natural or jurídica).
+     * Missing TipPersona is never coerced to jurídica — validation requires it.
      *
      * The verification digit is removed for every document type. A cédula pasted
      * from the RUT ("1234567890-1") would otherwise be sent with a hyphen, and
@@ -256,8 +257,10 @@ class NewClientController extends Controller
 
         if (in_array($tipo, [1, 2, 4], true)) {
             $persona = 'natural';
-        } elseif ($persona !== 'natural') {
-            $persona = 'juridica';
+        } elseif ($tipo === 3) {
+            $persona = $persona === 'juridica' ? 'juridica' : 'natural';
+        } elseif ($persona !== 'juridica') {
+            $persona = 'natural';
         }
 
         $validated['TipoPersona'] = $persona;
@@ -296,7 +299,7 @@ class NewClientController extends Controller
         $validated = $request->validate([
             'Documento' => ['required', 'string', 'max:20', 'regex:/^[0-9\-]+$/'],
             'TipoDocumento' => ['required', 'integer', Rule::in(array_keys(self::TIPO_DOCUMENTO_OPTIONS))],
-            'TipoPersona' => ['nullable', 'string', Rule::in(['natural', 'juridica'])],
+            'TipoPersona' => ['required', 'string', Rule::in(['natural', 'juridica'])],
             'PrimerNombre' => ['nullable', 'string', 'max:50', 'required_if:TipoDocumento,1,2,4', 'required_if:TipoPersona,natural'],
             'SegundoNombre' => ['nullable', 'string', 'max:50'],
             'PrimerApellido' => ['nullable', 'string', 'max:50', 'required_if:TipoDocumento,1,2,4', 'required_if:TipoPersona,natural'],

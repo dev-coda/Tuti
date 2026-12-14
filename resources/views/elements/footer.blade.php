@@ -12,29 +12,36 @@
         
     </div>
 </section> --}}
+@php
+    $footerContact = $footerContact ?? [
+        'address' => '',
+        'phone' => '',
+        'whatsapp' => '',
+        'whatsapp_note' => '',
+    ];
+@endphp
 <div class="bg-slate-700 py-10 mt-10 text-white">
     <div class="container mx-auto max-w-7xl">
-        <div class="grid xl:grid-cols-4 grid-cols-1 pb-10 px-5 xl:gap-y-0 gap-y-5">
+        <div class="grid xl:grid-cols-5 md:grid-cols-2 grid-cols-1 pb-10 px-5 gap-y-8 gap-x-6">
             <div class="xl:col-span-1 col-span-1">
-                <div class="flex xl:justify-start justify-center  ">
+                <div class="flex xl:justify-start justify-center">
                     <div class="flex flex-col items-center">
-                        <a href="">
-                            <img src="{{asset('img/tuti.png')}}" class="h-28">
+                        <a href="{{ url('/') }}">
+                            <img src="{{asset('img/tuti.png')}}" class="h-28" alt="Tuti">
                         </a>
-
                     </div>
                 </div>
             </div>
-            <div class="flex md:flex-start flex-col items-center gap-3 justify-center md:items-start">
-                <div class="flex flex-col items-center gap-3 justify-center">
+
+            <div class="flex flex-col items-center gap-3 md:items-start">
+                <div class="flex flex-col items-center gap-3 md:items-start">
                     <div class="flex items-center justify-center gap-3">
-                        <a href="https://www.facebook.com/tuti.tutienda" target="_blank" class="flex h-8 w-8">
+                        <a href="https://www.facebook.com/tuti.tutienda" target="_blank" rel="noopener noreferrer" class="flex h-8 w-8" aria-label="Facebook">
                             <svg height="100%" style="fill-rule:evenodd;clip-rule:evenodd;stroke-linejoin:round;stroke-miterlimit:2;" version="1.1" viewBox="0 0 512 512" width="100%" xml:space="preserve" xmlns="http://www.w3.org/2000/svg" xmlns:serif="http://www.serif.com/" xmlns:xlink="http://www.w3.org/1999/xlink">
                                 <path d="M512,257.555c0,-141.385 -114.615,-256 -256,-256c-141.385,0 -256,114.615 -256,256c0,127.777 93.616,233.685 216,252.89l0,-178.89l-65,0l0,-74l65,0l0,-56.4c0,-64.16 38.219,-99.6 96.695,-99.6c28.009,0 57.305,5 57.305,5l0,63l-32.281,0c-31.801,0 -41.719,19.733 -41.719,39.978l0,48.022l71,0l-11.35,74l-59.65,0l0,178.89c122.385,-19.205 216,-125.113 216,-252.89Z" style="fill-rule:nonzero; fill:white;" />
                             </svg>
                         </a>
-
-                        <a href="https://www.instagram.com/tuti.tutienda/" target="_blank" class="flex h-10 w-10">
+                        <a href="https://www.instagram.com/tuti.tutienda/" target="_blank" rel="noopener noreferrer" class="flex h-10 w-10" aria-label="Instagram">
                             <svg viewBox="0 0 256 256" xmlns="http://www.w3.org/2000/svg">
                                 <rect fill="none" height="256" width="256" />
                                 <circle style="fill-rule:nonzero; fill:white;" cx="128" cy="128" r="32" />
@@ -44,19 +51,57 @@
                     </div>
                     <div>Síguenos en redes sociales</div>
                 </div>
-
             </div>
-            <div class="flex flex-col items-center gap-3 justify-center md:items-start">
-                <h3 class="text-xl mb-3">NOSOTROS</h3>
-                <ul class="text-sm space-y-2">
-                    <li><a href="{{ route('content.terms') }}" class="hover:text-gray-300 transition-colors">Términos y condiciones</a></li>
-                    <li><a href="{{ route('content.privacy') }}" class="hover:text-gray-300 transition-colors">Políticas de privacidad</a></li>
-                    <li><a href="{{route('form')}}" class="hover:text-gray-300 transition-colors">Contacto</a></li>
+
+            <div class="flex flex-col items-center gap-3 md:items-start text-center md:text-left">
+                <h3 class="text-xl mb-1">CONTACTO</h3>
+                <ul class="text-sm space-y-3">
+                    @if(!empty($footerContact['address']))
+                        <li>
+                            <span class="block text-xs uppercase tracking-wide text-slate-300 mb-0.5">Dirección</span>
+                            <span>{{ $footerContact['address'] }}</span>
+                        </li>
+                    @endif
+                    @if(!empty($footerContact['phone']))
+                        <li>
+                            <span class="block text-xs uppercase tracking-wide text-slate-300 mb-0.5">Teléfono</span>
+                            <a href="tel:{{ preg_replace('/\D+/', '', $footerContact['phone']) }}" class="hover:text-gray-300 transition-colors">
+                                {{ $footerContact['phone'] }}
+                            </a>
+                        </li>
+                    @endif
+                    <li>
+                        <span class="block text-xs uppercase tracking-wide text-slate-300 mb-0.5">Celular / WhatsApp</span>
+                        @if(!empty($footerContact['whatsapp']))
+                            <a
+                                href="https://web.whatsapp.com/send?phone={{ $footerContact['whatsapp'] }}"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="hover:text-gray-300 transition-colors underline underline-offset-2"
+                            >
+                                Abrir WhatsApp Web
+                            </a>
+                        @else
+                            <span class="text-slate-300">WhatsApp no configurado.</span>
+                        @endif
+                        @if(!empty($footerContact['whatsapp_note']))
+                            <span class="block text-xs text-slate-300 mt-1">{{ $footerContact['whatsapp_note'] }}</span>
+                        @endif
+                    </li>
                 </ul>
             </div>
 
-            <div class="flex flex-col items-center gap-3 justify-center md:items-start">
-                <h3 class="text-xl mb-3">PÁGINAS DE INTERÉS</h3>
+            <div class="flex flex-col items-center gap-3 md:items-start">
+                <h3 class="text-xl mb-1">NOSOTROS</h3>
+                <ul class="text-sm space-y-2">
+                    <li><a href="{{ route('content.terms') }}" class="hover:text-gray-300 transition-colors">Términos y condiciones</a></li>
+                    <li><a href="{{ route('content.privacy') }}" class="hover:text-gray-300 transition-colors">Políticas de privacidad</a></li>
+                    <li><a href="{{ route('customer-service') }}" class="hover:text-gray-300 transition-colors">Contacto</a></li>
+                </ul>
+            </div>
+
+            <div class="flex flex-col items-center gap-3 md:items-start">
+                <h3 class="text-xl mb-1">PÁGINAS DE INTERÉS</h3>
                 <ul class="text-sm space-y-2">
                     <li><a href="{{route('form')}}" class="hover:text-gray-300 transition-colors">Quiero ser cliente</a></li>
                     <li><a href="{{ route('content.faq') }}" class="hover:text-gray-300 transition-colors">Preguntas frecuentes</a></li>
@@ -70,9 +115,6 @@
                     @endforeach
                 </ul>
             </div>
-
-
         </div>
-
     </div>
 </div>

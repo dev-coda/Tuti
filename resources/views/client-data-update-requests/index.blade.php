@@ -8,10 +8,12 @@
             <p class="mt-1 text-sm text-gray-500">Consulta las solicitudes, descarga el CSV y carga a Dynamics las que ya revisaste.</p>
         </div>
         <a href="{{ route('admin.client-data-update-requests.export', request()->query()) }}"
+           id="export-csv-btn"
            class="inline-flex items-center px-4 py-2 bg-white border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50">
             Descargar CSV
         </a>
     </div>
+    <p class="mb-4 text-xs text-gray-500">Si marcas filas con el checkbox, el CSV incluye solo esas solicitudes. Si no hay selección, se exportan los resultados del filtro actual.</p>
 
     @if($errors->any())
         <div class="mb-4 p-3 text-sm text-red-800 bg-red-50 border border-red-200 rounded-lg">
@@ -120,6 +122,18 @@
         document.querySelectorAll('.row-check').forEach((checkbox) => {
             checkbox.checked = this.checked;
         });
+    });
+
+    document.getElementById('export-csv-btn')?.addEventListener('click', function (event) {
+        const selected = Array.from(document.querySelectorAll('.row-check:checked')).map((checkbox) => checkbox.value);
+        if (selected.length === 0) {
+            return;
+        }
+
+        event.preventDefault();
+        const url = new URL(@json(route('admin.client-data-update-requests.export')), window.location.origin);
+        selected.forEach((id) => url.searchParams.append('ids[]', id));
+        window.location.href = url.toString();
     });
 
     document.getElementById('dynamics-load-form')?.addEventListener('submit', function (event) {

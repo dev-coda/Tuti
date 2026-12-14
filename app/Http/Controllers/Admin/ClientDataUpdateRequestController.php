@@ -38,11 +38,22 @@ class ClientDataUpdateRequestController extends Controller
 
     public function export(Request $request): StreamedResponse|\Illuminate\Http\RedirectResponse
     {
-        $ids = $this->filteredQuery($request)->pluck('id');
+        $selectedIds = collect($request->input('ids', []))
+            ->filter(fn ($id) => is_numeric($id))
+            ->map(fn ($id) => (int) $id)
+            ->unique()
+            ->values();
+
+        $ids = $selectedIds->isNotEmpty()
+            ? $selectedIds
+            : $this->filteredQuery($request)->pluck('id');
+
         if ($ids->isEmpty()) {
             return redirect()
-                ->route('admin.client-data-update-requests.index', $request->query())
-                ->with('error', 'No hay solicitudes para descargar con esos filtros.');
+                ->route('admin.client-data-update-requests.index', $request->except('ids'))
+                ->with('error', $selectedIds->isNotEmpty()
+                    ? 'No hay solicitudes seleccionadas para descargar.'
+                    : 'No hay solicitudes para descargar con esos filtros.');
         }
 
         ClientDataUpdateRequest::query()

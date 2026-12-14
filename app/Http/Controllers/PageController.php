@@ -274,7 +274,20 @@ class PageController extends Controller
     {
         $product = Product::query()
             ->active()
-            ->with(['brand.vendor', 'related.images', 'related.brand.vendor', 'related.bonifications', 'items', 'variation', 'labels', 'inventories', 'bonifications'])
+            ->with([
+                'brand.vendor',
+                'related.images',
+                'related.brand.vendor',
+                'related.bonifications',
+                'items',
+                'variation',
+                'labels',
+                'inventories',
+                'bonifications',
+                'categories',
+                'images',
+                'tags',
+            ])
             ->where('slug', $slug)->firstOrFail();
         
         // Get related products for "Complementa tu compra" section

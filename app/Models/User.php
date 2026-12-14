@@ -197,6 +197,18 @@ class User extends Authenticatable
      */
     public function catalogBodegaCode(): ?string
     {
+        // Supernumerario inventory follows the first (and only) assigned sales zone
+        // before city/Medellín fallbacks — even when the domicile city disagrees.
+        if ($this->hasRole('supernumerario')) {
+            $assignedZone = trim((string) $this->zone);
+            if ($assignedZone !== '') {
+                $assignedBodega = ZoneWarehouse::getBodegaForZone($assignedZone);
+                if (is_string($assignedBodega) && $assignedBodega !== '') {
+                    return $assignedBodega;
+                }
+            }
+        }
+
         $candidates = [];
 
         if ($this->hasRole('supervisor')) {

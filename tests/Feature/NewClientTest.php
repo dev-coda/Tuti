@@ -71,7 +71,7 @@ it('validates required fields on store', function () {
     actingAs($this->seller)
         ->post(route('new-client.store'), [])
         ->assertSessionHasErrors([
-            'Documento', 'TipoDocumento', 'NombreNegocio',
+            'Documento', 'TipoDocumento', 'TipoPersona', 'NombreNegocio',
             'RazonSocial',
             'IdClasificacionCliente', 'Departamento', 'Ciudad',
             'Direccion', 'Barrio', 'RutaZonaVentas',
@@ -139,6 +139,7 @@ it('requires at least one contact number', function () {
         ->post(route('new-client.store'), [
             'Documento' => '123456789',
             'TipoDocumento' => 3,
+            'TipoPersona' => 'juridica',
             'RazonSocial' => 'Razon Test',
             'NombreNegocio' => 'Test',
             'IdClasificacionCliente' => 1,
@@ -165,6 +166,7 @@ it('rejects more than 6 documents for juridica', function () {
         ->post(route('new-client.store'), [
             'Documento' => '123456789',
             'TipoDocumento' => 3,
+            'TipoPersona' => 'juridica',
             'RazonSocial' => 'Razon Test',
             'NombreNegocio' => 'Test',
             'IdClasificacionCliente' => 1,
@@ -363,6 +365,7 @@ it('rejects sucursal registration when document does not belong to an existing c
             'is_sucursal' => '1',
             'Documento' => '999999999',
             'TipoDocumento' => 3,
+            'TipoPersona' => 'juridica',
             'RazonSocial' => 'Razon Test',
             'NombreNegocio' => 'Test',
             'IdClasificacionCliente' => 1,
@@ -422,6 +425,7 @@ it('registers a sucursal for an existing client without demoting their status', 
             'is_sucursal' => '1',
             'Documento' => '900123456',
             'TipoDocumento' => 3,
+            'TipoPersona' => 'juridica',
             'RazonSocial' => 'Tienda El Sol SAS',
             'NombreNegocio' => 'Tienda El Sol',
             'IdClasificacionCliente' => 1,
@@ -462,6 +466,7 @@ function validNewClientPayload(array $overrides = []): array
     return array_merge([
         'Documento' => '900123456',
         'TipoDocumento' => 3,
+        'TipoPersona' => 'juridica',
         'RazonSocial' => 'Tienda El Sol SAS',
         'NombreNegocio' => 'Tienda El Sol',
         'IdClasificacionCliente' => 1,
@@ -695,6 +700,53 @@ it('keeps the person name when a NIT is explicitly persona natural', function ()
         ->toContain('<PrimerNombre>YAZMIN</PrimerNombre>')
         ->toContain('<PrimerApellido>MUNOZ</PrimerApellido>')
         ->not->toContain('<PrimerNombre>TIENDA YAZMIN</PrimerNombre>');
+});
+
+it('rejects registration when TipoPersona is missing', function () {
+    $payload = validNewClientPayload();
+    unset($payload['TipoPersona']);
+
+    actingAs($this->seller)
+        ->post(route('new-client.store'), $payload)
+        ->assertSessionHasErrors('TipoPersona');
+});
+
+it('registers a NIT with persona natural without flipping to juridica', function () {
+    \Illuminate\Support\Facades\Storage::fake('public');
+
+    $captured = null;
+    $this->mock(NewClientService::class, function ($mock) use (&$captured) {
+        $mock->shouldReceive('registerClient')->once()->andReturnUsing(function (array $data) use (&$captured) {
+            $captured = $data;
+
+            return ['success' => true, 'id' => 42, 'codigo_cliente' => 'C-0042', 'message' => 'ok'];
+        });
+        $mock->shouldReceive('uploadMedia')->once()->andReturn(['success' => true, 'message' => 'ok']);
+    });
+
+    actingAs($this->seller)
+        ->post(route('new-client.store'), validNewClientPayload([
+            'Documento' => '900123456',
+            'TipoDocumento' => 3,
+            'TipoPersona' => 'natural',
+            'RazonSocial' => 'Tienda Natural NIT',
+            'NombreNegocio' => 'Tienda Natural NIT',
+            'PrimerNombre' => 'Ana',
+            'PrimerApellido' => 'Lopez',
+            'Correo' => 'ana.natural.nit@example.com',
+        ]))
+        ->assertRedirect(route('new-client.create'))
+        ->assertSessionHas('success');
+
+    expect($captured)->not->toBeNull()
+        ->and((int) $captured['TipoDocumento'])->toBe(3)
+        ->and($captured['TipoPersona'])->toBe('natural')
+        ->and($captured['PrimerNombre'])->toBe('ANA')
+        ->and($captured['PrimerApellido'])->toBe('LOPEZ');
+
+    $contact = Contact::query()->where('nit', '900123456')->first();
+    expect($contact)->not->toBeNull()
+        ->and($contact->person_type)->toBe('natural');
 });
 
 it('registers a cedula with verification digit as persona natural', function () {

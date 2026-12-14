@@ -264,8 +264,9 @@ class OrderController extends Controller
             $filtersByToday = false;
         } else {
             $filterDow = $deliveryDow;
-            $matched = array_search($deliveryDow, self::MY_ROUTE_DAYS, true);
-            $selectedDay = $matched === false ? '' : (string) $matched;
+            // Keep selectedDay empty so the UI shows "Hoy" instead of overlapping
+            // the weekday label with the route controls.
+            $selectedDay = '';
             $filtersByToday = true;
         }
         $selectedDayLabel = $selectedDay !== ''

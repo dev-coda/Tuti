@@ -159,8 +159,11 @@
             </h2>
             @php
                 $selectedTipo = (string) old('TipoDocumento');
-                $selectedPersona = old('TipoPersona');
+                $selectedPersona = old('TipoPersona', 'natural');
                 if (in_array($selectedTipo, ['1', '2', '4'], true)) {
+                    $selectedPersona = 'natural';
+                }
+                if (! in_array($selectedPersona, ['natural', 'juridica'], true)) {
                     $selectedPersona = 'natural';
                 }
             @endphp
@@ -168,11 +171,11 @@
                 <p class="block text-sm font-medium text-gray-700 mb-2">Tipo de persona *</p>
                 <div class="flex flex-col sm:flex-row gap-3">
                     <label class="flex-1 flex items-center gap-3 border rounded-lg px-4 py-3 cursor-pointer">
-                        <input type="radio" name="TipoPersona" value="natural" class="text-orange-600 focus:ring-orange-500" {{ $selectedPersona === 'natural' ? 'checked' : '' }} required>
+                        <input type="radio" name="TipoPersona" id="TipoPersonaNatural" value="natural" class="text-orange-600 focus:ring-orange-500" {{ $selectedPersona === 'natural' ? 'checked' : '' }} required>
                         <span class="text-sm font-medium text-gray-800">Persona natural</span>
                     </label>
-                    <label class="flex-1 flex items-center gap-3 border rounded-lg px-4 py-3 cursor-pointer">
-                        <input type="radio" name="TipoPersona" value="juridica" class="text-orange-600 focus:ring-orange-500" {{ $selectedPersona === 'juridica' ? 'checked' : '' }}>
+                    <label id="TipoPersonaJuridicaLabel" class="flex-1 flex items-center gap-3 border rounded-lg px-4 py-3 cursor-pointer">
+                        <input type="radio" name="TipoPersona" id="TipoPersonaJuridica" value="juridica" class="text-orange-600 focus:ring-orange-500" {{ $selectedPersona === 'juridica' ? 'checked' : '' }}>
                         <span class="text-sm font-medium text-gray-800">Persona jurídica</span>
                     </label>
                 </div>
@@ -442,18 +445,29 @@ document.addEventListener('DOMContentLoaded', function() {
     function updateNameRequirements() {
         let persona = currentPersonType();
         let v = parseInt(tipoDoc.value || '0', 10);
+        const juridicaRadio = document.getElementById('TipoPersonaJuridica');
+        const naturalRadio = document.getElementById('TipoPersonaNatural');
+        const juridicaLabel = document.getElementById('TipoPersonaJuridicaLabel');
 
-        // Cédula, cédula de extranjería and PPT cannot be persona jurídica.
+        // Persona jurídica is only available for NIT. Never auto-change the document type.
+        const juridicaAllowed = v === 3 || v === 0;
+        if (juridicaRadio) {
+            juridicaRadio.disabled = !juridicaAllowed;
+        }
+        if (juridicaLabel) {
+            juridicaLabel.classList.toggle('opacity-50', !juridicaAllowed);
+            juridicaLabel.classList.toggle('cursor-not-allowed', !juridicaAllowed);
+            juridicaLabel.classList.toggle('cursor-pointer', juridicaAllowed);
+        }
+
         if ((v === 1 || v === 2 || v === 4) && persona === 'juridica') {
-            const natural = document.querySelector('input[name="TipoPersona"][value="natural"]');
-            if (natural) natural.checked = true;
+            if (naturalRadio) naturalRadio.checked = true;
             persona = 'natural';
         }
 
-        // Persona jurídica is registered with NIT only.
-        if (persona === 'juridica' && v !== 3) {
-            tipoDoc.value = '3';
-            v = 3;
+        if (!persona && naturalRadio) {
+            naturalRadio.checked = true;
+            persona = 'natural';
         }
 
         const required = persona === 'natural' || v === 1 || v === 2 || v === 4;

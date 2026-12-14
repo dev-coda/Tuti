@@ -56,6 +56,18 @@ it('uses a supervisor Cucuta route instead of a Medellin profile zone', function
     expect($supervisor->fresh()->catalogBodegaCode())->toBe('CU00');
 });
 
+it('uses the supernumerario assigned zone warehouse before the domicile city', function () {
+    $medellin = catalogCity('Medellín');
+    $staff = User::factory()->create([
+        'zone' => '409',
+        'covers_all_zones' => false,
+        'city_id' => $medellin->id,
+    ]);
+    $staff->assignRole('supernumerario');
+
+    expect($staff->fresh()->catalogBodegaCode())->toBe('CU00');
+});
+
 it('uses the client delivery zone before a stale users.zone', function () {
     $client = User::factory()->create(['zone' => '102']);
     Zone::create([

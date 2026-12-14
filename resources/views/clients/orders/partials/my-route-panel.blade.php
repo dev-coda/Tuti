@@ -24,8 +24,8 @@
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 sm:p-6">
             <form method="GET" action="{{ route('clients.orders.index') }}">
                 <input type="hidden" name="tab" value="mi-ruta">
-                <div class="flex flex-col sm:flex-row sm:items-end gap-3">
-                    <div class="flex-1 min-w-0">
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
+                    <div class="min-w-0">
                         <label for="mi-ruta-zona" class="block text-xs font-medium text-gray-500 mb-1">Zona</label>
                         <select id="mi-ruta-zona" name="zona" data-orders-autosubmit
                                 class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
@@ -35,19 +35,17 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="w-full sm:w-44">
+                    <div class="min-w-0">
                         <label for="mi-ruta-dia" class="block text-xs font-medium text-gray-500 mb-1">Día</label>
                         <select id="mi-ruta-dia" name="dia" data-orders-autosubmit
                                 class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
-                            @if($selectedDay === '')
-                                <option value="" selected>Hoy</option>
-                            @endif
+                            <option value="" @selected($selectedDay === '')>Hoy</option>
                             @foreach($dayOptions as $dia)
                                 <option value="{{ $dia }}" @selected($selectedDay === $dia)>{{ ucfirst(strtolower($dia)) }}</option>
                             @endforeach
                         </select>
                     </div>
-                    <p class="text-sm text-gray-500 sm:pb-2 whitespace-nowrap">
+                    <p class="text-sm text-gray-500 sm:col-span-2 lg:col-span-1 lg:pb-2">
                         Hoy: <span class="font-medium text-gray-700 capitalize">{{ $todayLabel }}</span>
                     </p>
                 </div>
@@ -68,9 +66,9 @@
         <div class="bg-white border border-gray-200 rounded-2xl shadow-sm p-4 sm:p-6">
             <form method="GET" action="{{ route('clients.orders.index') }}">
                 <input type="hidden" name="tab" value="mi-ruta">
-                <div class="flex flex-col sm:flex-row sm:items-end gap-3">
+                <div class="grid grid-cols-1 sm:grid-cols-2 {{ $coversAllZones ? 'lg:grid-cols-4' : 'lg:grid-cols-3' }} gap-3 items-end">
                     @if($coversAllZones)
-                    <div class="flex-1 min-w-0">
+                    <div class="min-w-0">
                         <label for="mi-ruta-zona" class="block text-xs font-medium text-gray-500 mb-1">Zona</label>
                         <select id="mi-ruta-zona" name="zona" data-orders-autosubmit
                                 class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
@@ -81,7 +79,7 @@
                         </select>
                     </div>
                     @endif
-                    <div class="flex-1 min-w-0">
+                    <div class="min-w-0">
                         <label for="mi-ruta-select" class="block text-xs font-medium text-gray-500 mb-1">Ruta (zona {{ $sellerZone }})</label>
                         <select id="mi-ruta-select" name="ruta" data-orders-autosubmit
                                 class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
@@ -91,19 +89,17 @@
                             @endforeach
                         </select>
                     </div>
-                    <div class="w-full sm:w-44">
+                    <div class="min-w-0">
                         <label for="mi-ruta-dia-ruta" class="block text-xs font-medium text-gray-500 mb-1">Día</label>
                         <select id="mi-ruta-dia-ruta" name="dia" data-orders-autosubmit
                                 class="w-full border-gray-300 rounded-lg text-sm px-3 py-2 focus:ring-orange-500 focus:border-orange-500">
-                            @if($selectedDay === '')
-                                <option value="" selected>Hoy</option>
-                            @endif
+                            <option value="" @selected($selectedDay === '')>Hoy</option>
                             @foreach($dayOptions as $dia)
                                 <option value="{{ $dia }}" @selected($selectedDay === $dia)>{{ ucfirst(strtolower($dia)) }}</option>
                             @endforeach
                         </select>
                     </div>
-                    <p class="text-sm text-gray-500 sm:pb-2 whitespace-nowrap">
+                    <p class="text-sm text-gray-500 sm:col-span-2 lg:col-span-1 lg:pb-2">
                         Hoy: <span class="font-medium text-gray-700 capitalize">{{ $todayLabel }}</span>
                         @if($deliveryLabel !== '')
                             <span class="mx-1">·</span>

@@ -541,6 +541,7 @@ class SettingController extends Controller
             'express_48h_enabled' => 'nullable|in:1',
             'express_free_shipping_enabled' => 'nullable|in:1',
             'express_free_shipping_min' => 'nullable|numeric|min:0',
+            'fv_min_amount' => 'nullable|numeric|min:0',
         ]);
 
         // Update express 48h enabled setting
@@ -585,6 +586,20 @@ class SettingController extends Controller
             ]
         );
         \Illuminate\Support\Facades\Cache::forget('setting_express_free_shipping_min');
+
+        $fvMin = isset($validated['fv_min_amount'])
+            ? (string) max(0, (float) $validated['fv_min_amount'])
+            : '100000';
+
+        Setting::updateOrCreate(
+            ['key' => 'fv_min_amount'],
+            [
+                'name' => 'Mínimo de compra pedidos FV',
+                'value' => $fvMin,
+                'show' => false,
+            ]
+        );
+        \Illuminate\Support\Facades\Cache::forget('setting_fv_min_amount');
 
         return back()->with('success', 'Configuración de entrega express actualizada exitosamente');
     }

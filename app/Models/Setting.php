@@ -99,6 +99,16 @@ class Setting extends Model
     }
 
     /**
+     * Minimum merchandise total (COP) required to place an FV / Entrega Especial order.
+     */
+    public static function fvMinimumPurchaseAmount(): float
+    {
+        $v = self::getByKeyWithDefault('fv_min_amount', '100000');
+
+        return max(0.0, (float) $v);
+    }
+
+    /**
      * Include bonificación quantities on the FV for this operational city.
      * On prorates the approved merchandise total across paid and gift units.
      * Off keeps the FV paid-lines-only. Cities missing from

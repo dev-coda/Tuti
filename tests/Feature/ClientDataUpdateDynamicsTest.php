@@ -125,6 +125,29 @@ it('downloads the filtered requests as csv and marks them downloaded', function 
         ->and($included->fresh()->statusLabel())->toBe('Descargado');
 });
 
+it('downloads only the checkbox-selected requests as csv', function () {
+    $admin = dataUpdateAdmin();
+    $selected = dataUpdateRequest(['document' => '901234567']);
+    $other = dataUpdateRequest([
+        'document' => '222333444',
+        'user_id' => $selected->user_id,
+        'zone_id' => $selected->zone_id,
+    ]);
+
+    $response = actingAs($admin)->get(route('admin.client-data-update-requests.export', [
+        'ids' => [$selected->id],
+    ]));
+
+    $response->assertOk();
+    $csv = $response->streamedContent();
+
+    expect($csv)->toContain('901234567')
+        ->not->toContain('222333444');
+
+    expect($selected->fresh()->downloaded_at)->not->toBeNull()
+        ->and($other->fresh()->downloaded_at)->toBeNull();
+});
+
 it('loads selected requests into dynamics and copies the new contact data locally', function () {
     fakeDynamicsToken();
     $admin = dataUpdateAdmin();

@@ -248,6 +248,20 @@
         <div class="flex flex-col">
             <!-- Product Name -->
             <h1 class="text-[#180F09] font-semibold text-2xl leading-tight">{{$product->name}}</h1>
+
+            @php
+                $detailTags = $product->getActiveTags();
+            @endphp
+            @if(!empty($detailTags))
+                <div class="flex flex-wrap gap-2 mt-2">
+                    @foreach($detailTags as $tag)
+                        <span class="inline-flex items-center px-2 py-1 text-xs font-semibold text-white rounded
+                            {{ $tag['type'] === 'auto_nuevo' ? 'bg-green-600' : ($tag['type'] === 'auto_descuento' ? 'bg-red-600' : 'bg-orange-600') }}">
+                            {{ $tag['content'] }}
+                        </span>
+                    @endforeach
+                </div>
+            @endif
             
             <!-- SKU -->
             @if($product->sku)
@@ -766,19 +780,21 @@
                     $('#pdp-per-item-val').text(formatPdpMoney(per));
                 }
                 @auth
-                var stock = Number($opt.data('orderable-stock') || 0);
+                // Prefer attr() — jQuery .data() mangles hyphenated data-* keys.
+                var stockAttr = $opt.attr('data-orderable-stock');
+                var stock = stockAttr === undefined || stockAttr === '' ? NaN : Number(stockAttr);
                 var $available = $('#pdp-stock-available');
                 var $unavailable = $('#pdp-stock-unavailable');
                 var $low = $('#pdp-stock-low');
                 var $count = $('#pdp-stock-count');
-                if ($available.length && $unavailable.length) {
+                if ($available.length && $unavailable.length && !Number.isNaN(stock)) {
                     if (stock > 0) {
                         $available.removeClass('hidden');
                         $unavailable.addClass('hidden');
                         $count.text(formatPdpMoney(stock) + ' unidades')
                             .toggleClass('text-orange-600', stock < 10)
                             .toggleClass('text-green-600', stock >= 10);
-                        $low.toggleClass('hidden', stock >= 10);
+                        $low.toggleClass('hidden', !(stock > 0 && stock < 10));
                     } else {
                         $available.addClass('hidden');
                         $unavailable.removeClass('hidden');

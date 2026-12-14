@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\ContentPage;
+use App\Models\Setting;
 use Illuminate\Support\ServiceProvider;
 use App\Services\MailingService;
 
@@ -29,7 +30,23 @@ class AppServiceProvider extends ServiceProvider
                 ->orderBy('title')
                 ->get();
 
-            $view->with('footerContentPages', $footerContentPages);
+            $footerContact = [
+                'address' => Setting::getByKeyWithDefault(
+                    'customer_service_address',
+                    'Cra. 67 #1 S-92, Guayabal, Medellín, Guayabal, Medellín, Antioquia'
+                ),
+                'phone' => Setting::getByKeyWithDefault('customer_service_phone', '44488090'),
+                'whatsapp' => Setting::getByKeyWithDefault('customer_service_whatsapp', ''),
+                'whatsapp_note' => Setting::getByKeyWithDefault(
+                    'customer_service_whatsapp_note',
+                    'Número de WhatsApp pendiente de confirmación.'
+                ),
+            ];
+
+            $view->with([
+                'footerContentPages' => $footerContentPages,
+                'footerContact' => $footerContact,
+            ]);
         });
     }
 
