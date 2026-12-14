@@ -69,3 +69,27 @@ it('order totalWithTax applies percentage discount before IVA', function () {
     expect($order->totalWithTax())->toBe(1071.0); // 900 * 1.19
     expect($order->discountWithTax())->toBe(119.0); // 100 * 1.19
 });
+
+it('rounds awkward IVA lines to cents so shared helpers stay aligned', function () {
+    $tax = new Tax(['tax' => 19]);
+    $product = new Product([
+        'price' => 333,
+        'package_quantity' => 1,
+        'calculate_package_price' => false,
+    ]);
+    $product->setRelation('tax', $tax);
+
+    $line = new OrderProduct([
+        'quantity' => 3,
+        'price' => 333,
+        'percentage' => 0,
+        'package_quantity' => 1,
+        'discount_type' => 'percentage',
+        'flat_discount_amount' => 0,
+    ]);
+    $line->setRelation('product', $product);
+
+    expect(Order::lineNet($line))->toBe(999.0)
+        ->and(Order::lineNetWithTax($line))->toBe(1188.81)
+        ->and((new Order)->lineMerchandiseWithTax($line))->toBe(1188.81);
+});

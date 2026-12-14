@@ -705,27 +705,34 @@ class OrderController extends Controller
         $totalPedidos = 0;
         $ventasTotales = 0.0;
 
-        // One pass, same line math as Order::totalWithTax(), so the header and the
-        // buckets are both con IVA.
+        // One pass: paid lines only, each rounded con IVA, so KPIs and buckets
+        // share the same cents (no phantom residual dumped into Otros).
         (clone $ordersQuery)
             ->with(['products.product.tax', 'products.product.categories', 'products.product.brand'])
             ->orderBy('id')
             ->chunkById(200, function ($orders) use (&$totalPedidos, &$ventasTotales, &$totals, $catalog) {
                 foreach ($orders as $order) {
                     $totalPedidos++;
-                    $orderTotal = $order->totalWithTax();
-                    $ventasTotales += $orderTotal;
 
-                    if ($order->products->isEmpty()) {
+                    $paidLines = $order->products->filter(
+                        static fn ($line) => ! (bool) ($line->is_bonification ?? false)
+                    );
+
+                    if ($paidLines->isEmpty()) {
+                        // Legacy / gift-only rows: keep the order in ventas under Otros.
+                        $orderTotal = $order->totalWithTax();
+                        $ventasTotales += $orderTotal;
                         $totals['Otros']['total'] += $orderTotal;
 
                         continue;
                     }
 
-                    foreach ($order->products as $line) {
+                    foreach ($paidLines as $line) {
+                        $lineTotal = $order->lineMerchandiseWithTax($line);
                         $label = $this->sellerDashboardBucketLabel($line->product, $catalog);
-                        $totals[$label]['total'] += $order->lineMerchandiseWithTax($line);
+                        $totals[$label]['total'] += $lineTotal;
                         $totals[$label]['quantity'] += (int) $line->quantity;
+                        $ventasTotales += $lineTotal;
                     }
                 }
             });
@@ -739,7 +746,7 @@ class OrderController extends Controller
             'Encendedores' => $describe('Categoría Encendedores'),
             'Bombillos' => $describe('Categoría Bombillos'),
             'Tronex' => $describe('Marca Tronex (otras líneas)'),
-            'Otros' => $describe('Marcas GP, Mtek, GE y Rocket, marcas sin clasificar y diferencia a favor vs ventas totales'),
+            'Otros' => $describe('Marcas GP, Mtek, GE y Rocket, marcas sin clasificar'),
             'Terceros' => $describe('Proveedores terceros (Eterna, Prebel, Yass, Produsa, Dromatic, Sense, Knight)'),
         ];
 
@@ -751,18 +758,6 @@ class OrderController extends Controller
                 'total' => round($bucket['total'], 2),
                 'quantity' => $bucket['quantity'],
             ];
-        }
-
-        // Cents left by per-order rounding stay on Otros so the open buckets
-        // still add up to Ventas totales.
-        $gap = round($ventasTotales - array_sum(array_column($buckets, 'total')), 2);
-        if (abs($gap) >= 0.01) {
-            foreach ($buckets as &$bucket) {
-                if ($bucket['label'] === 'Otros') {
-                    $bucket['total'] = round($bucket['total'] + $gap, 2);
-                }
-            }
-            unset($bucket);
         }
 
         $ticketPromedio = $totalPedidos > 0 ? round($ventasTotales / $totalPedidos, 2) : 0;

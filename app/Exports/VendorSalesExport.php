@@ -114,32 +114,11 @@ class VendorSalesExport implements WithMultipleSheets
     }
 
     /**
-     * Net merchandise for a paid line before IVA, matching order line pricing.
+     * Net merchandise for a paid line before IVA (shared with Order / seller report).
      */
     public static function lineNet(OrderProduct $line): float
     {
-        $price = (float) $line->price;
-        $qty = (float) $line->quantity;
-        $pkg = max(1.0, (float) ($line->package_quantity ?: 1));
-        $product = $line->product;
-
-        if (($line->discount_type ?? 'percentage') === 'fixed_amount') {
-            $flat = (float) ($line->flat_discount_amount ?? 0);
-            if ($product?->calculate_package_price) {
-                $unitPrice = $pkg > 1 ? ($price / $pkg) : $price;
-
-                return round(max(0, $unitPrice - $flat) * $pkg * $qty, 2);
-            }
-
-            return round(max(0, $price - $flat) * $qty * $pkg, 2);
-        }
-
-        $pct = max(0.0, min(100.0, (float) ($line->percentage ?? 0)));
-        $gross = $product?->calculate_package_price
-            ? ($price * $qty)
-            : ($price * $qty * $pkg);
-
-        return round($gross * (1 - ($pct / 100)), 2);
+        return Order::lineNet($line);
     }
 
     /**
@@ -161,9 +140,7 @@ class VendorSalesExport implements WithMultipleSheets
 
     public static function lineNetWithTax(OrderProduct $line): float
     {
-        $taxPct = (float) (optional($line->product?->tax)->tax ?? 0);
-
-        return amount_with_tax(self::lineNet($line), $taxPct);
+        return Order::lineNetWithTax($line);
     }
 
     public static function formatTimestamp($timestamp): ?string

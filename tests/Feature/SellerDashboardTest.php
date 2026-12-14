@@ -178,6 +178,112 @@ it('folds unclassified brands into Otros so buckets add up to ventas totales', f
     Carbon::setTestNow();
 });
 
+it('applies 19% IVA per line so buckets equal ventas and gifts stay out of sales', function () {
+    Carbon::setTestNow(Carbon::parse('2026-07-29 15:00:00', 'America/Bogota'));
+
+    $seller = User::factory()->create();
+    $seller->assignRole('seller');
+    $client = User::factory()->create();
+
+    $tax = Tax::create(['name' => 'IVA 19 multi', 'tax' => 19]);
+    $vendor = Vendor::create(['name' => 'Tronex Vendor Multi', 'slug' => 'tronex-vendor-multi', 'minimum_purchase' => 0, 'active' => 1]);
+    $tronexBrand = Brand::create(['name' => 'Tronex', 'slug' => 'tronex-multi', 'vendor_id' => $vendor->id]);
+    $gpBrand = Brand::create(['name' => 'Gp', 'slug' => 'gp-multi', 'vendor_id' => $vendor->id]);
+    $alcalina = Category::create(['name' => 'Alcalinas Tronex', 'slug' => 'alcalinas-tronex-multi']);
+    $misc = Category::create(['name' => 'Pilas Moneda', 'slug' => 'pilas-moneda-multi']);
+
+    $alcalinaProduct = Product::create([
+        'name' => 'Alcalina IVA', 'description' => 'd', 'short_description' => 'd',
+        'sku' => 'ALC-IVA-1', 'slug' => 'alc-iva-multi', 'active' => 1, 'price' => 333,
+        'delivery_days' => 1, 'discount' => 0, 'quantity_min' => 1, 'quantity_max' => 100, 'step' => 1,
+        'tax_id' => $tax->id, 'brand_id' => $tronexBrand->id, 'package_quantity' => 1,
+        'calculate_package_price' => false,
+    ]);
+    $alcalinaProduct->categories()->attach($alcalina->id);
+
+    $tronexProduct = Product::create([
+        'name' => 'Tronex IVA', 'description' => 'd', 'short_description' => 'd',
+        'sku' => 'TRX-IVA-1', 'slug' => 'trx-iva-multi', 'active' => 1, 'price' => 1000,
+        'delivery_days' => 1, 'discount' => 0, 'quantity_min' => 1, 'quantity_max' => 100, 'step' => 1,
+        'tax_id' => $tax->id, 'brand_id' => $tronexBrand->id, 'package_quantity' => 1,
+        'calculate_package_price' => false,
+    ]);
+    $tronexProduct->categories()->attach($misc->id);
+
+    $otrosProduct = Product::create([
+        'name' => 'GP IVA', 'description' => 'd', 'short_description' => 'd',
+        'sku' => 'GP-IVA-1', 'slug' => 'gp-iva-multi', 'active' => 1, 'price' => 500,
+        'delivery_days' => 1, 'discount' => 0, 'quantity_min' => 1, 'quantity_max' => 100, 'step' => 1,
+        'tax_id' => $tax->id, 'brand_id' => $gpBrand->id, 'package_quantity' => 1,
+        'calculate_package_price' => false,
+    ]);
+    $otrosProduct->categories()->attach($misc->id);
+
+    $giftProduct = Product::create([
+        'name' => 'Gift IVA', 'description' => 'd', 'short_description' => 'd',
+        'sku' => 'GIFT-IVA-1', 'slug' => 'gift-iva-multi', 'active' => 1, 'price' => 0,
+        'delivery_days' => 1, 'discount' => 0, 'quantity_min' => 1, 'quantity_max' => 100, 'step' => 1,
+        'tax_id' => $tax->id, 'brand_id' => $tronexBrand->id, 'package_quantity' => 1,
+        'calculate_package_price' => false,
+    ]);
+    $giftProduct->categories()->attach($misc->id);
+
+    $order = Order::create([
+        'user_id' => $client->id,
+        'seller_id' => $seller->id,
+        'status_id' => Order::STATUS_PENDING,
+        'total' => 1,
+        'discount' => 0,
+    ]);
+
+    OrderProduct::create([
+        'order_id' => $order->id, 'product_id' => $alcalinaProduct->id,
+        'quantity' => 3, 'price' => 333, 'discount' => 0, 'package_quantity' => 1,
+    ]);
+    OrderProduct::create([
+        'order_id' => $order->id, 'product_id' => $tronexProduct->id,
+        'quantity' => 1, 'price' => 1000, 'discount' => 0, 'percentage' => 10, 'package_quantity' => 1,
+    ]);
+    OrderProduct::create([
+        'order_id' => $order->id, 'product_id' => $otrosProduct->id,
+        'quantity' => 2, 'price' => 500, 'discount' => 0, 'package_quantity' => 1,
+    ]);
+    OrderProduct::create([
+        'order_id' => $order->id, 'product_id' => $giftProduct->id,
+        'quantity' => 5, 'price' => 0, 'discount' => 0, 'package_quantity' => 1,
+        'is_bonification' => true,
+    ]);
+
+    // 333*3=999 → 1188.81; 900*1.19=1071; 1000*1.19=1190
+    $expectedAlcalina = 1188.81;
+    $expectedTronex = 1071.0;
+    $expectedOtros = 1190.0;
+    $expectedVentas = round($expectedAlcalina + $expectedTronex + $expectedOtros, 2);
+
+    actingAs($seller);
+    $response = getJson(route('api.seller.dashboard', [
+        'from_date' => '2026-07-29',
+        'to_date' => '2026-07-29',
+    ]));
+
+    $response->assertOk();
+    $buckets = collect($response->json('sales_buckets'));
+    $alcalinaBucket = $buckets->firstWhere('label', 'Alcalina');
+    $tronexBucket = $buckets->firstWhere('label', 'Tronex');
+    $otrosBucket = $buckets->firstWhere('label', 'Otros');
+
+    expect((float) $response->json('ventas_totales'))->toBe($expectedVentas)
+        ->and((float) $alcalinaBucket['total'])->toBe($expectedAlcalina)
+        ->and((float) $tronexBucket['total'])->toBe($expectedTronex)
+        ->and((float) $otrosBucket['total'])->toBe($expectedOtros)
+        ->and((int) $tronexBucket['quantity'])->toBe(1)
+        ->and((float) $buckets->sum(fn ($b) => (float) $b['total']))->toBe($expectedVentas)
+        ->and(Order::lineNetWithTax($order->products()->where('product_id', $alcalinaProduct->id)->first()->load('product.tax')))
+        ->toBe($expectedAlcalina);
+
+    Carbon::setTestNow();
+});
+
 it('opens the seller report to admins and keeps every bucket on the same IVA basis', function () {
     Carbon::setTestNow(Carbon::parse('2026-07-29 15:00:00', 'America/Bogota'));
     Role::firstOrCreate(['name' => 'admin', 'guard_name' => 'web']);

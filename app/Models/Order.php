@@ -363,17 +363,50 @@ class Order extends Model
 
     /**
      * Tax-inclusive merchandise for one line. Null when the net cannot be priced.
+     * Rounded to cents so seller KPIs, daily sales, and vendor exports agree.
      */
     public function lineTotalWithTax(OrderProduct $line): ?float
     {
-        $exclusive = $this->lineExclusiveNet($line);
-        if ($exclusive === null) {
-            return null;
+        return self::lineNetWithTax($line);
+    }
+
+    /**
+     * Net merchandise for a line before IVA (lista / SOAP basis), rounded to cents.
+     */
+    public static function lineNet(OrderProduct $line): float
+    {
+        $price = (float) $line->price;
+        $qty = (float) $line->quantity;
+        $pkg = max(1.0, (float) ($line->package_quantity ?: 1));
+        $product = $line->product;
+
+        if (($line->discount_type ?? 'percentage') === 'fixed_amount') {
+            $flat = (float) ($line->flat_discount_amount ?? 0);
+            if ($product?->calculate_package_price) {
+                $unitPrice = $pkg > 1 ? ($price / $pkg) : $price;
+
+                return round(max(0, $unitPrice - $flat) * $pkg * $qty, 2);
+            }
+
+            return round(max(0, $price - $flat) * $qty * $pkg, 2);
         }
 
+        $pct = max(0.0, min(100.0, (float) ($line->percentage ?? 0)));
+        $gross = $product?->calculate_package_price
+            ? ($price * $qty)
+            : ($price * $qty * $pkg);
+
+        return round($gross * (1 - ($pct / 100)), 2);
+    }
+
+    /**
+     * Tax-inclusive merchandise for one line, rounded to cents.
+     */
+    public static function lineNetWithTax(OrderProduct $line): float
+    {
         $taxPct = (float) (optional($line->product?->tax)->tax ?? 0);
 
-        return amount_with_tax($exclusive, $taxPct);
+        return round(amount_with_tax(self::lineNet($line), $taxPct), 2);
     }
 
     /**
@@ -398,39 +431,10 @@ class Order extends Model
                 return null;
             }
             $taxPct = (float) (optional($line->product?->tax)->tax ?? 0);
-            $sum += amount_with_tax($exclusiveDiscount, $taxPct);
+            $sum += round(amount_with_tax($exclusiveDiscount, $taxPct), 2);
         }
 
         return round($sum, 2);
-    }
-
-    /**
-     * Net merchandise for a line before IVA (lista / SOAP basis).
-     */
-    private function lineExclusiveNet(OrderProduct $line): ?float
-    {
-        $price = (float) $line->price;
-        $qty = (float) $line->quantity;
-        $pkg = max(1.0, (float) ($line->package_quantity ?: 1));
-        $product = $line->product;
-
-        if (($line->discount_type ?? 'percentage') === 'fixed_amount') {
-            $flat = (float) ($line->flat_discount_amount ?? 0);
-            if ($product?->calculate_package_price) {
-                $unitPrice = $pkg > 1 ? ($price / $pkg) : $price;
-
-                return max(0, $unitPrice - $flat) * $pkg * $qty;
-            }
-
-            return max(0, $price - $flat) * $qty * $pkg;
-        }
-
-        $pct = max(0.0, min(100.0, (float) ($line->percentage ?? 0)));
-        $gross = $product?->calculate_package_price
-            ? ($price * $qty)
-            : ($price * $qty * $pkg);
-
-        return $gross * (1 - ($pct / 100));
     }
 
     /**
@@ -446,10 +450,10 @@ class Order extends Model
         if (($line->discount_type ?? 'percentage') === 'fixed_amount') {
             $flat = (float) ($line->flat_discount_amount ?? 0);
             if ($product?->calculate_package_price) {
-                return max(0, $flat) * $pkg * $qty;
+                return round(max(0, $flat) * $pkg * $qty, 2);
             }
 
-            return max(0, $flat) * $qty * $pkg;
+            return round(max(0, $flat) * $qty * $pkg, 2);
         }
 
         $pct = max(0.0, min(100.0, (float) ($line->percentage ?? 0)));
@@ -461,7 +465,7 @@ class Order extends Model
             ? ($price * $qty)
             : ($price * $qty * $pkg);
 
-        return $gross * ($pct / 100);
+        return round($gross * ($pct / 100), 2);
     }
 
     /**
