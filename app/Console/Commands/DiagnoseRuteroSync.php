@@ -71,20 +71,20 @@ class DiagnoseRuteroSync extends Command
                 </dat:CallContext>
             </soapenv:Header>
             <soapenv:Body>
-                <tem:getRuteros>
-                    <tem:_getRuteros>
+                <tem:getRuterosAll>
+                    <tem:_getRuterosAll>
                         <dyn:IdentificationNum>' . $document . '</dyn:IdentificationNum>
                         <dyn:ruteroId></dyn:ruteroId>
                         <dyn:zona></dyn:zona>
-                    </tem:_getRuteros>
-                </tem:getRuteros>
+                    </tem:_getRuterosAll>
+                </tem:getRuterosAll>
             </soapenv:Body>
             </soapenv:Envelope>';
 
         $resourceUrl = config('microsoft.resource');
         $response = Http::withHeaders([
             'Content-Type' => 'text/xml;charset=UTF-8',
-            'SOAPAction' => 'http://tempuri.org/DWSSalesForce/getRuteros',
+            'SOAPAction' => 'http://tempuri.org/DWSSalesForce/getRuterosAll',
             'Authorization' => "Bearer {$token}"
         ])->send('POST', $resourceUrl . '/soap/services/DIITDWSSalesForceGroup', [
             'body' => $body
@@ -95,7 +95,7 @@ class DiagnoseRuteroSync extends Command
         $xml = simplexml_load_string($xmlString, 'SimpleXMLElement', LIBXML_NOCDATA);
 
         try {
-            $addresses = $xml->sBody->getRuterosResponse->result->agetRuterosResult;
+            $addresses = $xml->sBody->getRuterosAllResponse->result->agetRuterosAllResult;
             $json = json_encode($addresses);
             $array = json_decode($json, TRUE);
             

@@ -108,6 +108,12 @@ class RuteroZoneSyncService
             $summary['zones_processed']++;
 
             foreach ($ruteros as $rutero) {
+                if (! empty($rutero['blocked'])) {
+                    $this->blockExistingSucursal($rutero);
+
+                    continue;
+                }
+
                 $summary['ruteros_seen']++;
 
                 $this->upsertCatalogRoute($rutero, $summary, $dryRun);
@@ -148,6 +154,22 @@ class RuteroZoneSyncService
         if ($created) {
             $summary['catalog_routes_created']++;
         }
+    }
+
+    /**
+     * A Locked sucursal is never created or refreshed. If a local row already exists, it stays
+     * only as a blocked address so checkout cannot select it.
+     *
+     * @param  array<string, mixed>  $rutero
+     */
+    private function blockExistingSucursal(array $rutero): void
+    {
+        $code = trim((string) ($rutero['code'] ?? ''));
+        if ($code === '') {
+            return;
+        }
+
+        Zone::query()->where('code', $code)->update(['is_blocked' => true]);
     }
 
     /**

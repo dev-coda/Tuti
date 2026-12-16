@@ -1069,10 +1069,18 @@ class OrderController extends Controller
             if ($needsZoneSync || !$hasMappedBodega) {
                 try {
                     $data = UserRepository::getCustomRuteroId($client->document);
-                    if ($data && isset($data['routes'])) {
+                    if (is_array($data) && ($data['all_sucursales_blocked'] ?? false)) {
+                        UserRepository::markBlockedSucursales($client, $data['blocked_routes'] ?? []);
+                        $client->update(['all_sucursales_blocked' => true]);
+                        $client->refresh();
+                    } elseif ($data && isset($data['routes']) && collect($data['routes'])->isNotEmpty()) {
                         // Identity-aware reconcile (no index-based row repurposing). Keep the
                         // reorder path's historical behavior of never deleting existing rows.
                         UserRepository::applyRoutesToZones($client, $data['routes'], pruneMissing: false);
+                        UserRepository::markBlockedSucursales($client, $data['blocked_routes'] ?? []);
+                        if ($client->all_sucursales_blocked) {
+                            $client->update(['all_sucursales_blocked' => false]);
+                        }
                         $client->refresh();
                     }
                 } catch (\Throwable $th) {
@@ -1103,6 +1111,11 @@ class OrderController extends Controller
         }
 
         // Go to order confirmation screen (cart)
-        return redirect()->route('cart')->with('success', 'Productos de la orden agregados al carrito.');
+        $redirect = redirect()->route('cart')->with('success', 'Productos de la orden agregados al carrito.');
+        if (isset($client) && $client->hasOnlyBlockedSucursales()) {
+            $redirect->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+        }
+
+        return $redirect;
     }
 }

@@ -34,6 +34,7 @@ class Zone extends Model
         'shipping_standard_enabled',
         'shipping_express_enabled',
         'is_placeholder',
+        'is_blocked',
         'user_id',
     ];
 
@@ -41,6 +42,7 @@ class Zone extends Model
         'shipping_standard_enabled' => 'boolean',
         'shipping_express_enabled' => 'boolean',
         'is_placeholder' => 'boolean',
+        'is_blocked' => 'boolean',
     ];
 
     public const FULFILLMENT_PROVIDER_COORDINADORA = 'coordinadora';

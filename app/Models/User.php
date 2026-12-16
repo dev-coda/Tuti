@@ -61,6 +61,7 @@ class User extends Authenticatable
         'quota_value',
         'customer_status',
         'is_locked',
+        'all_sucursales_blocked',
         'order_sequence',
         'rutero_synced_at',
         'client_status',
@@ -104,6 +105,7 @@ class User extends Authenticatable
         'tronex_migration_pending' => 'boolean',
         'rutero_synced_at' => 'datetime',
         'is_locked' => 'boolean',
+        'all_sucursales_blocked' => 'boolean',
     ];
 
     public function city()
@@ -151,6 +153,38 @@ class User extends Authenticatable
     public function zones()
     {
         return $this->hasMany(Zone::class);
+    }
+
+    /**
+     * Sucursales the shopper or seller may still use. Locked Dynamics rows are ignored.
+     */
+    public function selectableSucursales()
+    {
+        if ($this->all_sucursales_blocked) {
+            return collect();
+        }
+
+        $zones = $this->relationLoaded('zones') ? $this->zones : $this->zones()->get();
+
+        return $zones->reject(fn ($zone) => (bool) $zone->is_blocked)->values();
+    }
+
+    /**
+     * True when this client has no sucursal left that can be used.
+     * An empty zone list by itself is not enough: that is also a prospect with no rutero yet.
+     */
+    public function hasOnlyBlockedSucursales(): bool
+    {
+        if ($this->all_sucursales_blocked) {
+            return true;
+        }
+
+        $zones = $this->relationLoaded('zones') ? $this->zones : $this->zones()->get();
+        if ($zones->isEmpty()) {
+            return false;
+        }
+
+        return $zones->every(fn ($zone) => (bool) $zone->is_blocked);
     }
 
     /**

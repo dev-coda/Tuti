@@ -47,7 +47,11 @@ class RegisteredUserController extends Controller
         //busco el usuario en ax
         $client = UserRepository::getCustomRuteroId($document);
 
-        if (!$client) {
+        if (is_array($client) && ($client['all_sucursales_blocked'] ?? false)) {
+            return to_route('form')->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+        }
+
+        if (!$client || collect($client['routes'] ?? [])->isEmpty()) {
             return to_route('form')->with('error', 'El usuario no se encuentra registrado en el sistema.');
         }
 
@@ -91,9 +95,8 @@ class RegisteredUserController extends Controller
         try {
             $data = UserRepository::getCustomRuteroId($document);
 
-            if ($data && isset($data['name'])) {
-                // If external data exists, you might want to merge or validate against it
-                // For now, we'll use the user-provided name
+            if (is_array($data) && ($data['all_sucursales_blocked'] ?? false)) {
+                $validate['all_sucursales_blocked'] = true;
             }
         } catch (\Exception $e) {
             // If external service is unavailable, continue with user-provided data
@@ -102,8 +105,8 @@ class RegisteredUserController extends Controller
 
         $user = User::create($validate);
 
-        // If external route data exists, create zones
-        if (isset($data) && isset($data['routes'])) {
+        // If external route data exists, create zones. Locked sucursales are not in routes.
+        if (isset($data) && ! ($data['all_sucursales_blocked'] ?? false) && isset($data['routes'])) {
             foreach ($data['routes'] as $route) {
                 $user->zones()->create([
                     'route' => $route['route'],
@@ -118,6 +121,11 @@ class RegisteredUserController extends Controller
         event(new Registered($user));
 
         // Don't auto-login, redirect to a pending approval page
-        return redirect()->route('form')->with('success', 'Registro exitoso. Tu cuenta está pendiente de aprobación por parte del equipo de Tuti. Te contactaremos pronto.');
+        $redirect = redirect()->route('form')->with('success', 'Registro exitoso. Tu cuenta está pendiente de aprobación por parte del equipo de Tuti. Te contactaremos pronto.');
+        if ($user->all_sucursales_blocked) {
+            $redirect->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+        }
+
+        return $redirect;
     }
 }

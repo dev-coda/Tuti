@@ -7,6 +7,7 @@ use App\Models\Contact;
 use App\Models\State;
 use App\Models\User;
 use App\Models\ZoneRoute;
+use App\Repositories\UserRepository;
 use App\Rules\ValidClientEmail;
 use App\Services\DraftOrderReconciliationService;
 use App\Services\MailingService;
@@ -632,6 +633,10 @@ class NewClientController extends Controller
                 promoteIfPossible: true,
                 transmitDrafts: false,
             );
+
+            if (($result['failure'] ?? null) === 'all_sucursales_blocked') {
+                session()->flash('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+            }
 
             Log::info('NewClient: post-create rutero sync attempted', [
                 'user_id' => $user->id,

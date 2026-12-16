@@ -232,15 +232,19 @@ class DraftOrderReconciliationService
             ];
         }
 
-        $failureMessage = ($syncResult['failure'] ?? null) === 'query_failed'
-            ? 'Falló la consulta de rutero a Dynamics. Revise logs o intente de nuevo.'
-            : 'No se encontró rutero en Dynamics para este documento.';
+        $failure = $syncResult['failure'] ?? null;
+        $failureMessage = match ($failure) {
+            'query_failed' => 'Falló la consulta de rutero a Dynamics. Revise logs o intente de nuevo.',
+            'all_sucursales_blocked' => UserRepository::BLOCKED_SUCURSAL_MESSAGE,
+            default => 'No se encontró rutero en Dynamics para este documento.',
+        };
 
         return [
             'success' => false,
             'synced' => false,
             'promoted' => false,
             'drafts' => $drafts,
+            'failure' => $failure,
             'message' => $failureMessage,
             'user' => $user->fresh(['zones']),
         ];

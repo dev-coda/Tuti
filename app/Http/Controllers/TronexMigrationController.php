@@ -68,7 +68,13 @@ class TronexMigrationController extends Controller
         }
 
         $data = UserRepository::getCustomRuteroId($document);
-        if (!$data) {
+        if (is_array($data) && ($data['all_sucursales_blocked'] ?? false)) {
+            return response()->json([
+                'success' => false,
+                'message' => UserRepository::BLOCKED_SUCURSAL_MESSAGE,
+            ], 422);
+        }
+        if (!$data || collect($data['routes'] ?? [])->isEmpty()) {
             $this->recordFailure($request, $document);
 
             return response()->json([

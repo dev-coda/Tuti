@@ -67,13 +67,13 @@ class TestGetRuterosResponse extends Command
                 </dat:CallContext>
             </soapenv:Header>
             <soapenv:Body>
-                <tem:getRuteros>
-                    <tem:_getRuteros>
+                <tem:getRuterosAll>
+                    <tem:_getRuterosAll>
                         <dyn:IdentificationNum>' . $document . '</dyn:IdentificationNum>
                         <dyn:ruteroId></dyn:ruteroId>
                         <dyn:zona>' . $zone . '</dyn:zona>
-                    </tem:_getRuteros>
-                </tem:getRuteros>
+                    </tem:_getRuterosAll>
+                </tem:getRuterosAll>
             </soapenv:Body>
             </soapenv:Envelope>';
 
@@ -93,7 +93,7 @@ class TestGetRuterosResponse extends Command
         try {
             $response = Http::withHeaders([
                 'Content-Type' => 'text/xml;charset=UTF-8',
-                'SOAPAction' => 'http://tempuri.org/DWSSalesForce/getRuteros',
+                'SOAPAction' => 'http://tempuri.org/DWSSalesForce/getRuterosAll',
                 'Authorization' => "Bearer {$token}"
             ])->send('POST', $resourceUrl . '/soap/services/DIITDWSSalesForceGroup', [
                 'body' => $body
@@ -119,7 +119,7 @@ class TestGetRuterosResponse extends Command
 
                     // Try to extract the data like the current implementation
                     try {
-                        $addresses = $xml->sBody->getRuterosResponse->result->agetRuterosResult;
+                        $addresses = $xml->sBody->getRuterosAllResponse->result->agetRuterosAllResult;
 
                         if ($addresses) {
                             $json = json_encode($addresses);

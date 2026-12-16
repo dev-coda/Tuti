@@ -33,7 +33,7 @@
 
 <div class="mx-4 mb-4 p-4 bg-slate-50 border border-slate-200 rounded-lg text-sm">
     <h2 class="font-semibold text-gray-900 mb-2">Sincronización con Dynamics (rutero)</h2>
-    <p class="text-gray-600 mb-2 text-xs">La sincronización periódica actualiza únicamente los datos de contacto del cliente (correo y teléfonos) desde el servicio getRuteros. El perfil completo (nombre, saldo, zonas, etc.) solo se refresca al crear un pedido o con la sincronización individual del cliente.</p>
+    <p class="text-gray-600 mb-2 text-xs">La sincronización periódica actualiza únicamente los datos de contacto del cliente (correo y teléfonos) desde el servicio getRuterosAll. El perfil completo (nombre, saldo, zonas, etc.) solo se refresca al crear un pedido o con la sincronización individual del cliente.</p>
     <ul class="text-gray-600 space-y-1 mb-3 text-xs sm:text-sm">
         <li>
             <span class="font-medium">Sync diaria (03:20):</span>
@@ -70,7 +70,7 @@
     </div>
     <div class="mt-4 pt-4 border-t border-slate-200">
         <h3 class="font-medium text-gray-900 mb-2">Sincronizar un cliente por documento</h3>
-        <p class="text-gray-600 mb-3 text-xs">Consulta getRuteros para un cliente específico, actualiza sus datos y lo activa si Dynamics devuelve CustRuteroID.</p>
+        <p class="text-gray-600 mb-3 text-xs">Consulta getRuterosAll para un cliente específico, actualiza sus datos y lo activa si Dynamics devuelve CustRuteroID.</p>
         <form method="post" action="{{ route('users.sync-rutero-by-document') }}" class="flex flex-wrap items-end gap-2">
             @csrf
             <div>

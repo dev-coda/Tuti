@@ -15,16 +15,16 @@
     @endif
 
     <div class="bg-white border border-gray-200 rounded-lg p-4">
-        <h2 class="text-lg font-medium text-gray-900 mb-2">Importar desde Dynamics (getRuteros)</h2>
+        <h2 class="text-lg font-medium text-gray-900 mb-2">Importar desde Dynamics (getRuterosAll)</h2>
         <p class="text-sm text-gray-500 mb-4">
-            Consulta getRuteros para cada zona conocida (vendedores, clientes, bodegas y catálogo actual)
+            Consulta getRuterosAll para cada zona conocida (vendedores, clientes, bodegas y catálogo actual)
             y llena <code class="bg-gray-100 px-1 rounded">zone_routes</code> junto con zona/ruta/día en las sucursales existentes.
             La sincronización se ejecuta en segundo plano; revisa los logs para el resultado.
         </p>
         <form method="POST" action="{{ route('zone-routes.sync-from-ruteros') }}" class="flex flex-wrap items-center gap-3">
             @csrf
             <button type="submit" class="px-4 py-2 text-sm font-medium text-white bg-orange-600 rounded-lg hover:bg-orange-700">
-                Sincronizar desde getRuteros
+                Sincronizar desde getRuterosAll
             </button>
             <label class="inline-flex items-center gap-2 text-sm text-gray-600">
                 <input type="checkbox" name="catalog_only" value="1" class="rounded border-gray-300 text-orange-600 focus:ring-orange-500">

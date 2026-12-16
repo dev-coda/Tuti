@@ -11,7 +11,12 @@ use Illuminate\Support\Facades\Http;
 class UserRepository
 {
     /**
-     * Pick a valid email from Dynamics getRuteros detail payload (field names vary by version).
+     * Shown when a client process finishes with no usable sucursal because every one was Locked.
+     */
+    public const BLOCKED_SUCURSAL_MESSAGE = 'Tienes una sucursal bloqueada. Comunícate con soporte.';
+
+    /**
+     * Pick a valid email from Dynamics getRuterosAll detail payload (field names vary by version).
      */
     private static function extractDynamicsEmailFromDetail(array $detail): ?string
     {
@@ -107,6 +112,23 @@ class UserRepository
     }
 
     /**
+     * GetRuterosAll adds Locked. Any non-empty value means the sucursal is blocked
+     * and must be ignored. An empty node (or a missing field) is not a block.
+     */
+    private static function sucursalIsBlocked(array $detail): bool
+    {
+        foreach (['aLocked', 'Locked'] as $key) {
+            if (! array_key_exists($key, $detail)) {
+                continue;
+            }
+
+            return self::soapScalar($detail[$key]) !== null;
+        }
+
+        return false;
+    }
+
+    /**
      * @param  array<string, mixed>  $aListDetailsRuteros
      * @param  array{aZona?: mixed, aRoute?: mixed, aDiaRecorrido?: mixed}  $data
      * @return array<string, mixed>|null Null when the detail row lacks usable identity fields.
@@ -161,7 +183,7 @@ class UserRepository
             'name' => $aName ?? 'Sin Nombre',
             // NIT/CC — required to create missing Tuti clients during zone-walk sync.
             'document' => $document,
-            // Additional customer data from getRuteros API
+            // Additional customer data from getRuterosAll API
             'phone' => self::soapScalar($aListDetailsRuteros['aPhone'] ?? null),
             'mobile_phone' => self::soapScalar($aListDetailsRuteros['aPhoneMobile'] ?? null),
             'whatsapp' => self::soapScalar($aListDetailsRuteros['aWhatsapp'] ?? null),
@@ -224,21 +246,29 @@ class UserRepository
         // Try with zone first if provided
         $result = self::fetchRuteroData($document, $zone, $token);
 
-        // If zone was provided and result is null, retry without zone
-        // This handles cases where zone no longer matches in external service
-        if ($originalZone !== null && $result === null) {
-            \Log::info('Rutero not found with zone, retrying without zone', [
+        // If zone was provided and that slice is empty or only locked sucursales, retry without zone.
+        // A zone mismatch must not hide usable sucursales, and a locked slice must not hide open ones.
+        $zoneSliceUnusable = $result === null || ($result['all_sucursales_blocked'] ?? false);
+        if ($originalZone !== null && $zoneSliceUnusable) {
+            \Log::info('Rutero not usable with zone, retrying without zone', [
                 'document' => $document,
                 'zone' => $originalZone,
+                'all_sucursales_blocked' => (bool) ($result['all_sucursales_blocked'] ?? false),
             ]);
-            $result = self::fetchRuteroData($document, '', $token);
+            $retry = self::fetchRuteroData($document, '', $token);
+            if ($retry !== null && ! ($retry['all_sucursales_blocked'] ?? false)) {
+                return $retry;
+            }
+            if ($retry !== null && ($retry['all_sucursales_blocked'] ?? false)) {
+                return $retry;
+            }
         }
 
         return $result;
     }
 
     /**
-     * Fetch every rutero registered in a zone (getRuteros with no document filter).
+     * Fetch every rutero registered in a zone (getRuterosAll with no document filter).
      * Unlike getCustomRuteroId, this never retries without the zone: an empty result
      * for a zone must stay empty instead of pulling the entire customer base.
      *
@@ -249,8 +279,15 @@ class UserRepository
         // Let RuntimeException propagate so RuteroZoneSyncService can count zones_failed
         // (returning null would be miscounted as an empty zone).
         $result = self::fetchRuteroData('', $zone, self::freshMicrosoftToken());
+        if (! $result) {
+            return null;
+        }
 
-        return $result ? collect($result['routes']) : null;
+        $routes = collect($result['routes'] ?? [])
+            ->merge($result['blocked_routes'] ?? [])
+            ->values();
+
+        return $routes->isEmpty() ? null : $routes;
     }
 
     /**
@@ -287,17 +324,17 @@ class UserRepository
                 </dat:CallContext>
             </soapenv:Header>
             <soapenv:Body>
-                <tem:getRuteros>
+                <tem:getRuterosAll>
                     <!--Optional:-->
-                    <tem:_getRuteros>
+                    <tem:_getRuterosAll>
                         <!--Optional:-->
                         <dyn:IdentificationNum>' . $document . '</dyn:IdentificationNum>
                         <!--Optional:-->
                         <dyn:ruteroId></dyn:ruteroId>
                         <!--Optional:-->
                         <dyn:zona>' . $zone . '</dyn:zona>
-                    </tem:_getRuteros>
-                </tem:getRuteros>
+                    </tem:_getRuterosAll>
+                </tem:getRuterosAll>
             </soapenv:Body>
             </soapenv:Envelope>';
 
@@ -310,14 +347,14 @@ class UserRepository
 
         $response = Http::withHeaders([
             'Content-Type' => 'text/xml;charset=UTF-8',
-            'SOAPAction' => 'http://tempuri.org/DWSSalesForce/getRuteros',
+            'SOAPAction' => 'http://tempuri.org/DWSSalesForce/getRuterosAll',
             'Authorization' => "Bearer {$token}"
         ])->send('POST', $resourceUrl . '/soap/services/DIITDWSSalesForceGroup', [
             'body' => $body
         ]);
 
         if (! $response->successful()) {
-            \Log::error('getRuteros HTTP failure', [
+            \Log::error('getRuterosAll HTTP failure', [
                 'document' => $document,
                 'zone' => $zone,
                 'status' => $response->status(),
@@ -325,7 +362,7 @@ class UserRepository
             ]);
 
             throw new \RuntimeException(
-                'Dynamics getRuteros respondió HTTP '.$response->status().'.'
+                'Dynamics getRuterosAll respondió HTTP '.$response->status().'.'
             );
         }
 
@@ -335,23 +372,23 @@ class UserRepository
         $xml = simplexml_load_string($xmlString, 'SimpleXMLElement', LIBXML_NOCDATA);
 
         if ($xml === false) {
-            \Log::warning('getRuteros returned non-XML body', [
+            \Log::warning('getRuterosAll returned non-XML body', [
                 'document' => $document,
                 'zone' => $zone,
                 'body_preview' => substr(trim((string) $data), 0, 300),
             ]);
 
-            throw new \RuntimeException('Dynamics getRuteros devolvió una respuesta no parseable.');
+            throw new \RuntimeException('Dynamics getRuterosAll devolvió una respuesta no parseable.');
         }
 
         try {
-            $addresses = $xml->sBody->getRuterosResponse->result->agetRuterosResult;
+            $addresses = $xml->sBody->getRuterosAllResponse->result->agetRuterosAllResult;
 
             $json = json_encode($addresses);
             $array = json_decode($json, true);
 
             if (! is_array($array)) {
-                \Log::warning('getRuteros result could not be decoded to array', [
+                \Log::warning('getRuterosAll result could not be decoded to array', [
                     'document' => $document,
                     'zone' => $zone,
                 ]);
@@ -361,7 +398,7 @@ class UserRepository
 
             $aListRuteros = $array['aListRuteros'] ?? null;
         } catch (\Throwable $th) {
-            \Log::warning('getRuteros XML parse failed', [
+            \Log::warning('getRuterosAll XML parse failed', [
                 'document' => $document,
                 'zone' => $zone,
                 'error' => $th->getMessage(),
@@ -376,7 +413,7 @@ class UserRepository
         }
 
         if (! is_array($aListRuteros)) {
-            \Log::warning('getRuteros aListRuteros has unexpected type', [
+            \Log::warning('getRuterosAll aListRuteros has unexpected type', [
                 'document' => $document,
                 'zone' => $zone,
                 'type' => gettype($aListRuteros),
@@ -386,6 +423,7 @@ class UserRepository
         }
 
         $items = [];
+        $blocked = [];
 
         // Detect if we have multiple routes (indexed array) or single route (associative array)
         $hasMultipleRoutes = array_key_exists(0, $aListRuteros);
@@ -395,18 +433,30 @@ class UserRepository
                 if (! is_array($rutero)) {
                     continue;
                 }
-                self::appendProcessedRouteDetails($items, $rutero);
+                self::appendProcessedRouteDetails($items, $blocked, $rutero);
             }
         } else {
-            self::appendProcessedRouteDetails($items, $aListRuteros);
+            self::appendProcessedRouteDetails($items, $blocked, $aListRuteros);
         }
 
         $items = collect($items)->filter()->values();
+        $blocked = collect($blocked)->filter()->values();
 
         if ($items->count()) {
             return [
                 'routes' => $items,
+                'blocked_routes' => $blocked,
                 'name' => $items->first()['name'] ?? 'Sin Nombre',
+                'all_sucursales_blocked' => false,
+            ];
+        }
+
+        if ($blocked->count()) {
+            return [
+                'routes' => collect(),
+                'blocked_routes' => $blocked,
+                'name' => $blocked->first()['name'] ?? 'Sin Nombre',
+                'all_sucursales_blocked' => true,
             ];
         }
 
@@ -415,9 +465,10 @@ class UserRepository
 
     /**
      * @param  array<int, array<string, mixed>>  $items
+     * @param  array<int, array<string, mixed>>  $blocked
      * @param  array<string, mixed>  $rutero
      */
-    private static function appendProcessedRouteDetails(array &$items, array $rutero): void
+    private static function appendProcessedRouteDetails(array &$items, array &$blocked, array $rutero): void
     {
         if (! array_key_exists('aDetail', $rutero) || ! is_array($rutero['aDetail'] ?? null)) {
             return;
@@ -434,19 +485,28 @@ class UserRepository
             'aZona' => $rutero['aZona'] ?? null,
         ];
 
-        if (array_key_exists(0, $aListDetailsRuteros)) {
-            foreach ($aListDetailsRuteros as $detail) {
-                $processed = self::processData(is_array($detail) ? $detail : [], $routeMeta);
-                if ($processed !== null) {
-                    $items[] = $processed;
-                }
+        $details = array_key_exists(0, $aListDetailsRuteros)
+            ? $aListDetailsRuteros
+            : [$aListDetailsRuteros];
+
+        foreach ($details as $detail) {
+            $detail = is_array($detail) ? $detail : [];
+            $processed = self::processData($detail, $routeMeta);
+            if ($processed === null) {
+                continue;
             }
 
-            return;
-        }
+            if (self::sucursalIsBlocked($detail)) {
+                $processed['blocked'] = true;
+                $blocked[] = $processed;
+                \Log::info('Rutero sucursal ignored because Locked has data', [
+                    'code' => $processed['code'] ?? null,
+                    'zone' => $processed['zone'] ?? null,
+                ]);
 
-        $processed = self::processData($aListDetailsRuteros, $routeMeta);
-        if ($processed !== null) {
+                continue;
+            }
+
             $items[] = $processed;
         }
     }
@@ -495,6 +555,7 @@ class UserRepository
                     'day' => $route['day'] ?? null,
                     'address' => $route['address'] ?? null,
                     'code' => $route['code'] ?? null,
+                    'is_blocked' => false,
                 ];
 
                 if ($match) {
@@ -529,6 +590,37 @@ class UserRepository
     }
 
     /**
+     * Flag zone rows that still exist (an order points at them) when Dynamics now says Locked.
+     * Rows with no order are removed by applyRoutesToZones and never come back.
+     *
+     * @param  iterable<int, array<string, mixed>>  $blockedRoutes
+     */
+    public static function markBlockedSucursales($user, iterable $blockedRoutes): void
+    {
+        $zones = $user->zones()->get();
+
+        foreach ($blockedRoutes as $route) {
+            $code = trim((string) ($route['code'] ?? ''));
+            $address = trim((string) ($route['address'] ?? ''));
+
+            $match = null;
+            if ($code !== '') {
+                $match = $zones->first(fn ($zone) => trim((string) $zone->code) === $code);
+            }
+            if (! $match && $address !== '') {
+                $match = $zones->first(function ($zone) use ($address) {
+                    return trim((string) $zone->code) === ''
+                        && trim((string) $zone->address) === $address;
+                });
+            }
+
+            if ($match && ! $match->is_blocked) {
+                $match->update(['is_blocked' => true]);
+            }
+        }
+    }
+
+    /**
      * Profile fields the periodic (bulk) sync is allowed to touch: contact data only.
      */
     public const CONTACT_SYNC_FIELDS = ['phone', 'mobile_phone', 'whatsapp'];
@@ -550,7 +642,7 @@ class UserRepository
      * @param  \App\Models\User  $user
      * @param  bool  $contactOnly  When true, only email and phone fields are updated
      *                             and zone rows are left untouched.
-     * @return array{synced: bool, failure: null|string} failure is 'not_found' or 'query_failed'
+     * @return array{synced: bool, failure: null|string} failure is 'not_found', 'query_failed', or 'all_sucursales_blocked'
      */
     public static function syncUserRuteroData($user, bool $contactOnly = false): array
     {
@@ -574,12 +666,35 @@ class UserRepository
                 ] : null,
             ]);
 
-            if ($data && isset($data['routes'])) {
+            if ($data && ($data['all_sucursales_blocked'] ?? false)) {
+                if (! $contactOnly) {
+                    self::applyRoutesToZones($user, []);
+                    self::markBlockedSucursales($user, $data['blocked_routes'] ?? []);
+                    $user->update(['all_sucursales_blocked' => true]);
+                }
+
+                \Log::warning('Rutero sync: every sucursal is locked', [
+                    'user_id' => $user->id,
+                    'document' => $user->document,
+                    'blocked_count' => collect($data['blocked_routes'] ?? [])->count(),
+                ]);
+
+                return ['synced' => false, 'failure' => 'all_sucursales_blocked'];
+            }
+
+            if ($data && isset($data['routes']) && collect($data['routes'])->isNotEmpty()) {
                 $newRoutes = $data['routes'];
 
                 // Reconcile zone rows by stable sucursal identity (no index-based repurposing).
                 // Contact-only mode must not restructure the user's sucursales.
                 $syncedZones = $contactOnly ? [] : self::applyRoutesToZones($user, $newRoutes);
+
+                if (! $contactOnly) {
+                    self::markBlockedSucursales($user, $data['blocked_routes'] ?? []);
+                    if ($user->all_sucursales_blocked) {
+                        $user->update(['all_sucursales_blocked' => false]);
+                    }
+                }
 
                 $routeCount = is_countable($newRoutes) ? count($newRoutes) : 0;
                 if ($routeCount > 1) {

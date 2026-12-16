@@ -128,7 +128,7 @@ class CartController extends Controller
         $cart = session()->get('cart');
 
         if (! $cart) {
-            return redirect()->route('home');
+            return $this->redirectHomeKeepingBlockedSucursalNotice();
         }
 
         // Validate and clean cart data
@@ -137,7 +137,8 @@ class CartController extends Controller
         if (empty($cart)) {
             session()->forget('cart');
 
-            return redirect()->route('home')->with('error', 'Tu carrito estaba vacío o contenía productos inválidos.');
+            return $this->redirectHomeKeepingBlockedSucursalNotice()
+                ->with('error', 'Tu carrito estaba vacío o contenía productos inválidos.');
         }
 
         $user = auth()->user()->load('zones');
@@ -156,7 +157,13 @@ class CartController extends Controller
         }
 
         $targetUser = $client ?? $user;
-        if ($zoneOptions->isEmpty()) {
+        $onlyBlockedSucursales = $targetUser->hasOnlyBlockedSucursales();
+        $zoneOptions = $onlyBlockedSucursales ? collect() : $targetUser->selectableSucursales();
+        if ($onlyBlockedSucursales) {
+            session()->flash('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+        }
+
+        if ($zoneOptions->isEmpty() && ! $onlyBlockedSucursales) {
             $placeholderZone = app(\App\Services\DepartmentPlaceholderZoneService::class)
                 ->ensureZoneForUser($targetUser);
             if ($placeholderZone) {
@@ -775,6 +782,9 @@ class CartController extends Controller
                     ->syncUserFromRutero($actingUser, true, true);
                 $actingUser->refresh();
                 $actingUser->load('zones');
+                if ($actingUser->hasOnlyBlockedSucursales()) {
+                    return back()->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+                }
             } catch (\Throwable $th) {
                 \Log::warning('Failed to sync rutero for pending/prospect client at checkout', [
                     'user_id' => $actingUser->id,
@@ -798,6 +808,9 @@ class CartController extends Controller
                 // Reload zones after sync
                 $actingUser->refresh();
                 $actingUser->load('zones');
+                if ($actingUser->hasOnlyBlockedSucursales()) {
+                    return back()->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+                }
             } catch (\Throwable $th) {
                 \Log::warning('Failed to sync rutero data before order processing', [
                     'user_id' => $actingUser->id,
@@ -812,7 +825,9 @@ class CartController extends Controller
         $zoneResolution = $this->resolveCheckoutZone($actingUser, $request);
 
         if (! $zoneResolution['ok']) {
-            return back()->with('error', $zoneResolution['message'] ?? 'No hay dirección de entrega disponible. Actualiza tus datos de rutero e intenta de nuevo.');
+            $flashKey = ($zoneResolution['blocked'] ?? false) ? 'warning' : 'error';
+
+            return back()->with($flashKey, $zoneResolution['message'] ?? 'No hay dirección de entrega disponible. Actualiza tus datos de rutero e intenta de nuevo.');
         }
 
         $zone = $zoneResolution['zone'];
@@ -2335,6 +2350,19 @@ class CartController extends Controller
     }
 
     /**
+     * Cart bounces home when it is empty. Keep the blocked-sucursal toast on that next page.
+     */
+    private function redirectHomeKeepingBlockedSucursalNotice()
+    {
+        $redirect = redirect()->route('home');
+        if (session('warning') === UserRepository::BLOCKED_SUCURSAL_MESSAGE) {
+            $redirect->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+        }
+
+        return $redirect;
+    }
+
+    /**
      * Resolve checkout delivery zone for the client ($actingUser).
      *
      * - Posted `zone_id` is authoritative when it belongs to the user (vendedor UI or stale hidden sucursal must not
@@ -2348,7 +2376,21 @@ class CartController extends Controller
     private function resolveCheckoutZone(User $actingUser, Request $request): array
     {
         $actingUser->load('zones');
+        $hadBlockedSucursal = (bool) $actingUser->all_sucursales_blocked
+            || $actingUser->zones->contains(fn ($zone) => (bool) $zone->is_blocked);
+        $actingUser->setRelation(
+            'zones',
+            $actingUser->zones->reject(fn ($zone) => (bool) $zone->is_blocked)->values()
+        );
         $zoneCount = $actingUser->zones->count();
+
+        if ($zoneCount === 0 && $hadBlockedSucursal) {
+            return [
+                'ok' => false,
+                'blocked' => true,
+                'message' => UserRepository::BLOCKED_SUCURSAL_MESSAGE,
+            ];
+        }
 
         $rawRequestZoneId = $this->normalizedCheckoutZoneId($request->input('zone_id'));
         $postedSucursalZoneId = $this->normalizedCheckoutZoneId($request->input('sucursal_zone_id'));
@@ -2466,6 +2508,10 @@ class CartController extends Controller
             if ($fingerprintMatches->count() === 1) {
                 $zone = $fingerprintMatches->first();
             }
+        }
+
+        if ($zone && $zone->is_blocked) {
+            $zone = null;
         }
 
         if ($zone) {

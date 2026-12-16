@@ -21,7 +21,7 @@
                             <button type="submit"
                                     class="inline-flex items-center px-4 py-2 text-sm font-medium text-white bg-orange-600 border border-transparent rounded-md hover:bg-orange-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-orange-500"
                                     onclick="return confirm('Se consultará el rutero en Dynamics, se actualizarán los datos del cliente y se intentará transmitir este borrador. ¿Continuar?')"
-                                    title="Consulta getRuteros, actualiza zonas/perfil y transmite borradores elegibles">
+                                    title="Consulta getRuterosAll, actualiza zonas/perfil y transmite borradores elegibles">
                                 @svg('heroicon-o-arrow-path', 'w-4 h-4 mr-2')
                                 Sincronizar cliente y transmitir
                             </button>
@@ -129,7 +129,7 @@
                         <button type="submit"
                                 class="inline-flex items-center px-3 py-2 text-xs font-medium text-white bg-orange-600 rounded hover:bg-orange-700"
                                 onclick="return confirm('Se consultará el rutero en Dynamics, se actualizarán los datos del cliente y se intentará transmitir este borrador. ¿Continuar?')"
-                                title="Consulta getRuteros, actualiza zonas/perfil y transmite borradores elegibles">
+                                title="Consulta getRuterosAll, actualiza zonas/perfil y transmite borradores elegibles">
                             Sincronizar datos del cliente
                         </button>
                     </form>

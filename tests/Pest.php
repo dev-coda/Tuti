@@ -48,7 +48,7 @@ function something()
 }
 
 /**
- * Build a getRuteros SOAP response in the exact shape UserRepository::fetchRuteroData parses.
+ * Build a getRuterosAll SOAP response in the exact shape UserRepository::fetchRuteroData parses.
  *
  * Each sucursal requires code/zone/route/day/address/name; optional keys map to
  * extra Dynamics detail fields (phone, mobile_phone, whatsapp, email, balance,
@@ -71,6 +71,7 @@ function fakeGetRuterosSoap(array $sucursales): string
         'business_name' => 'aRazonSocial',
         'price_group' => 'aPriceGroup',
         'document' => 'aIdentificationNum',
+        'locked' => 'aLocked',
     ];
 
     $ruteros = '';
@@ -101,22 +102,22 @@ function fakeGetRuterosSoap(array $sucursales): string
         .'</aListRuteros>';
     }
 
-    return '<sEnvelope><sBody><getRuterosResponse><result><agetRuterosResult>'
+    return '<sEnvelope><sBody><getRuterosAllResponse><result><agetRuterosAllResult>'
         .$ruteros
-        .'</agetRuterosResult></result></getRuterosResponse></sBody></sEnvelope>';
+        .'</agetRuterosAllResult></result></getRuterosAllResponse></sBody></sEnvelope>';
 }
 
 /** Empty getRuteros payload (no ListRuteros children). */
 function fakeEmptyGetRuterosSoap(): string
 {
-    return '<sEnvelope><sBody><getRuterosResponse><result><agetRuterosResult>'
-        .'</agetRuterosResult></result></getRuterosResponse></sBody></sEnvelope>';
+    return '<sEnvelope><sBody><getRuterosAllResponse><result><agetRuterosAllResult>'
+        .'</agetRuterosAllResult></result></getRuterosAllResponse></sBody></sEnvelope>';
 }
 
 /** Nil ListRuteros — historically crashed array_key_exists(0, null). */
 function fakeNilGetRuterosSoap(): string
 {
-    return '<sEnvelope><sBody><getRuterosResponse><result><agetRuterosResult>'
+    return '<sEnvelope><sBody><getRuterosAllResponse><result><agetRuterosAllResult>'
         .'<aListRuteros/>'
-        .'</agetRuterosResult></result></getRuterosResponse></sBody></sEnvelope>';
+        .'</agetRuterosAllResult></result></getRuterosAllResponse></sBody></sEnvelope>';
 }

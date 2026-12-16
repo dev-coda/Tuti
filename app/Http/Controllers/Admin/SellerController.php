@@ -116,7 +116,11 @@ class SellerController extends Controller
             // Try with zone first, if fails will retry without zone automatically
             $data = UserRepository::getCustomRuteroId($document, $zone);
 
-            if ($data) {
+            if (is_array($data) && ($data['all_sucursales_blocked'] ?? false)) {
+                return back()->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+            }
+
+            if ($data && collect($data['routes'] ?? [])->isNotEmpty()) {
                 $user = User::create([
                     'name' => $data['name'] ?? ('Cliente '.$document),
                     'email' => time().'@tuti.com',
@@ -161,6 +165,10 @@ class SellerController extends Controller
             session()->put('user_id', $user->id);
             session()->forget('zone_id');
             session()->forget('suggested_order');
+
+            if ($user->hasOnlyBlockedSucursales()) {
+                return to_route('cart')->with('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+            }
 
             if ($user->isCliente()) {
                 return to_route('cart');

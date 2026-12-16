@@ -202,6 +202,13 @@ class ClientDataUpdateController extends Controller
 
         $zoneFilter = $zone?->zone ?: null;
         $rutero = UserRepository::getCustomRuteroId($document, $zoneFilter);
+        if (is_array($rutero) && ($rutero['all_sucursales_blocked'] ?? false)) {
+            session()->flash('warning', UserRepository::BLOCKED_SUCURSAL_MESSAGE);
+
+            throw ValidationException::withMessages([
+                'document' => UserRepository::BLOCKED_SUCURSAL_MESSAGE,
+            ]);
+        }
         if (!$rutero || empty($rutero['routes'])) {
             return null;
         }
